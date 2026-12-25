@@ -4,7 +4,7 @@ import type { Audio } from './audio';
 import type { Bow } from './bow';
 import type { Fx } from './fx';
 import type { Hero } from './hero';
-import type { Horde } from './horde';
+import type { Horde, Skeleton } from './horde';
 import { along, CHURCH, edgeDistance, heightAt, isInner, pointOn, START, TRAIL } from './layout';
 import type { Nav } from './nav';
 import type { Night } from './night';
@@ -100,6 +100,7 @@ export function createJourney(scene: THREE.Scene, nav: Nav, horde: Horde, hero: 
   let streak = 0;
   let streakTimer = 0;
   let home = START;
+  const guards = new Set<Skeleton>();
 
   const strengthen = () => {
     const gift = STRONGER.gifts[journey.level % STRONGER.gifts.length];
@@ -199,6 +200,7 @@ export function createJourney(scene: THREE.Scene, nav: Nav, horde: Horde, hero: 
           if (!d.isAwake && (away < d.r || isPassing) && isInner(d.x, d.z) === isInner(hero.pos.x, hero.pos.z)) {
             d.isAwake = true;
             d.queue = [...d.kinds];
+            if (i === dens.length - 1) guards.clear();
             d.timer = 0.2;
             const text = i < DENS.big.length ? DENS.big[i].say : i === dens.length - 1 ? 'De vaktar kyrkan. Porten öppnas när de är borta!' : '';
             if (!text) return;
@@ -217,12 +219,13 @@ export function createJourney(scene: THREE.Scene, nav: Nav, horde: Horde, hero: 
             const x = d.x + Math.sin(a) * far;
             const z = d.z + Math.cos(a) * far;
             if (Math.hypot(x - hero.pos.x, z - hero.pos.z) < 5 || !canStand(x, z) || isInner(x, z) !== isInner(d.x, d.z)) continue;
-            horde.spawn(d.queue.shift()!, x, z, true);
+            const s = horde.spawn(d.queue.shift()!, x, z, true);
+            if (s && i === dens.length - 1) guards.add(s);
             break;
           }
         });
         const last = dens[dens.length - 1];
-        journey.guards = last.isAwake ? last.queue.length + horde.list.filter((s) => isInner(s.x, s.z)).length : -1;
+        journey.guards = last.isAwake ? last.queue.length + horde.list.filter((s) => guards.has(s)).length : -1;
         // The door is not opened with the dead at one's heels
         if (journey.guards === 0 && Math.hypot(hero.pos.x - CHURCH.x, hero.pos.z - CHURCH.z - 8) < 3.2) journey.isDone = true;
       }
@@ -234,10 +237,10 @@ export function createJourney(scene: THREE.Scene, nav: Nav, horde: Horde, hero: 
         fx.dirt(k.x, k.y, k.z, 4);
         horde.list.splice(i, 1);
         // Running from the guards is not to beat them: they are all back the next time
-        if (journey.guards > 0 && isInner(k.x, k.z)) hasFled = true;
+        if (guards.has(k)) hasFled = true;
       }
       if (hasFled) {
-        for (let i = horde.list.length - 1; i >= 0; i--) if (isInner(horde.list[i].x, horde.list[i].z)) horde.list.splice(i, 1);
+        for (let i = horde.list.length - 1; i >= 0; i--) if (guards.has(horde.list[i])) horde.list.splice(i, 1);
         Object.assign(dens[dens.length - 1], { isAwake: false, queue: [] });
         journey.guards = -1;
       }

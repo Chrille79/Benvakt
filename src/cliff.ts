@@ -17,7 +17,7 @@ export function createCliff(stone: Model, random: (lo?: number, hi?: number) => 
     if (n % 2 === 0)
       block = {
         bulge: (n % 4 ? -1.05 : 0.9) + random(-0.3, 0.4),
-        low: random(0.24, 0.56), high: random(0.76, 0.9), extra: random(-0.8, 1.3), lean: random(-0.2, 0.4),
+        low: random(0.24, 0.56), high: random(0.76, 0.9), extra: random(-0.5, -0.15), lean: random(-0.2, 0.4),
         ledge: random() < 0.55 ? random(0.5, 1) : 0.08,
       };
     const p = pointOn(EDGE, Math.min(d, long));
@@ -28,10 +28,11 @@ export function createCliff(stone: Model, random: (lo?: number, hi?: number) => 
     const inX = -(b.z - a.z) / k;
     const inZ = (b.x - a.x) / k;
     const ground = (o: number) => heightAt(p.x + inX * o, p.z + inZ * o);
-    // Lower where it ends, so that one sees that there is a way in
-    const end = Math.max(0, Math.min(1, (long - d) / 13));
+    // Narrower where it ends
+    const end = Math.max(0, Math.min(1, (long - d) / 8));
     const foot = ground(-2.5);
-    const top = foot + (Math.max(ground(4) + 0.3, foot + 4.6) - foot + block.extra) * (0.2 + 0.8 * end);
+    // Level with the ground behind it: an edge to fall from, not a wall
+    const top = Math.max(ground(4) + 0.1 + block.extra, foot + 0.5);
     const { bulge, low, high, lean, ledge } = block;
     const rows: [number, number][] = [
       [-2.3 + bulge * 0.5, foot - 0.8],

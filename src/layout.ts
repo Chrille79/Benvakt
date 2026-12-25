@@ -15,9 +15,11 @@ export const VILLAGE = { x: 53, z: -10, r: 20 };
 
 /** The edge of the height, from the south-west, round the north, and to where it ends in the south-east. */
 export const EDGE: [number, number][] = [
-  [-25, 92], [-25, 78], [-22, 53], [-19, 31], [-19, 14], [-24, -3], [-27, -20], [-21, -37], [-7, -34], [10, -35], [27, -34], [28, -23], [23, -9], [22, 10], [20, 31],
+  [-25, 135], [-25, 78], [-22, 53], [-19, 31], [-19, 14], [-24, -3], [-27, -20], [-21, -37], [-7, -34], [10, -35], [27, -34], [28, -23], [23, -9], [22, 10], [21, 28], [26, 36], [38, 41],
 ];
-export const TOP = 8.5;
+export const TOP = 7.5;
+/** And so much higher where the church stands. */
+const CROWN = 2.5;
 
 /** Shows the way. Nobody has to follow it. */
 export const TRAIL: [number, number][] = [
@@ -58,7 +60,7 @@ export const pointOn = (line: Line, at: number) => {
 };
 export const pathDistance = (x: number, z: number) => along(x, z, TRAIL).distance;
 
-const inner: Line = [...EDGE, [20, 92]];
+const inner: Line = [...EDGE, [46, 44], [62, 62], [62, 135]];
 /** Inside the edge: on the height, or on the slope up to it. */
 export const isInner = (x: number, z: number) => {
   let isIn = false;
@@ -74,15 +76,16 @@ export const inYard = (x: number, z: number, room = 0) => Math.max(Math.abs(x - 
 
 export const START = { x: TRAIL[0][0], z: TRAIL[0][1], yaw: Math.atan2(CHURCH.x - TRAIL[0][0], CHURCH.z - TRAIL[0][1]) };
 
-/** The height is a slope from the south, and falls straight down on the other sides. */
+/** The ground inside is as high as the edge. It slopes down only to the opening in the south-east. */
 export function heightAt(x: number, z: number): number {
   const rolling = Math.sin(x * 0.07 + 1.3) * Math.cos(z * 0.06) * 1.1 + Math.sin(x * 0.03 - z * 0.045) * 1.3;
   const flat = smoothstep(YARD.half - 3, YARD.half + 8, Math.max(Math.abs(x - YARD.x), Math.abs(z - YARD.z)));
   const outside = rolling * flat;
-  if (z > 40 || z < -40 || x < -30 || x > 31 || !isInner(x, z)) return outside;
-  const high = TOP * (1 - smoothstep(-2, 37, z));
+  if (z < -40 || x < -30 || x > 46 || !isInner(x, z)) return outside;
+  const up = 1 - smoothstep(2, 40, x - Math.max(0, 34 - z) * 1.2);
+  const high = (TOP + CROWN * (1 - smoothstep(0, 40, z))) * up;
   const rim = smoothstep(0, 3, edgeDistance(x, z));
-  return outside + (high - outside * (high / TOP)) * rim;
+  return outside + (high - outside * up) * rim;
 }
 
 export const WEAPON_SPOTS: { kind: 'catapult' | 'howitzer' | 'gatling'; x: number; z: number; yaw: number }[] = [

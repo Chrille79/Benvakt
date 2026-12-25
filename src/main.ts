@@ -329,7 +329,7 @@ async function main() {
     if (phase === 'menu') {
       const a = Math.sin(t * 0.07) * 1.6;
       goal.set(START.x - 2 + a, heightAt(START.x, START.z) + 2.6, START.z + 6);
-      look.set(CHURCH.x - 9, 12, CHURCH.z);
+      look.set(CHURCH.x - 9, 14, CHURCH.z);
       stiff = 2;
     } else if (manned) {
       const w: Weapon = manned;
