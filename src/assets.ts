@@ -35,8 +35,11 @@ export function atlasMaterial(name: string, map: THREE.Texture): THREE.Material 
   if (!material) {
     const m = new THREE.MeshLambertNodeMaterial();
     const paint: any = texture(map).rgb;
-    // KayKit's forest is a sunny one. Ours is not.
-    m.colorNode = name === 'forest' ? (mix(paint, vec3(paint.dot(vec3(0.3, 0.6, 0.1))), 0.42) as any).mul(vec3(0.78, 0.86, 0.98)) : paint;
+    // KayKit's forest is a sunny one. Ours is deep green, with dark bark instead of orange.
+    const grey: any = vec3(paint.dot(vec3(0.3, 0.6, 0.1)));
+    const leaves: any = (mix(paint, grey, 0.12) as any).mul(vec3(0.5, 0.95, 0.72));
+    const bark: any = (mix(paint, grey, 0.62) as any).mul(vec3(0.62, 0.56, 0.52));
+    m.colorNode = name === 'forest' ? mix(bark, leaves, smoothstep(-0.02, 0.04, paint.g.sub(paint.r))) : paint;
     m.maskNode = notInTheWay;
     m.maskShadowNode = bool(true);
     m.emissiveNode = moonRim();

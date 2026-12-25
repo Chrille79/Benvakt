@@ -111,10 +111,10 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   const at = positionWorld.xz;
   const patches: any = mx_noise_float(at.mul(0.09)).mul(0.5).add(0.5);
   const grain: any = mx_noise_float(at.mul(1.7)).mul(0.5).add(0.5);
-  const grass = mix(color('#2c4034'), color('#4c5e38'), patches);
-  const earth = mix(color('#393839'), color('#57504c'), grain);
-  const bare: any = sstep(0.62, 0.78, patches.add(grain.mul(0.12)));
-  const road: any = float(1).sub(sstep(1.2, 3.1, (attribute('trail', 'float') as any).add(grain.mul(1.6))));
+  const grass = mix(color('#1f4a2c'), color('#3f6f34'), patches);
+  const earth = mix(color('#4a3222'), color('#7d5839'), grain);
+  const bare: any = sstep(0.72, 0.88, patches.add(grain.mul(0.12))).mul(0.6);
+  const road: any = float(1).sub(sstep(2.3, 3, (attribute('trail', 'float') as any).add(grain.mul(1.2))));
   // Bare rock where it is steep, in layers
   const steep: any = float(1).sub(sstep(0.62, 0.86, normalWorld.y));
   const layer: any = positionWorld.y.mul(2.1).add(patches.mul(3)).sin().mul(0.5).add(0.5);
@@ -179,10 +179,10 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
       }
     taken.push({ x, z, r: Math.max(w, d) / 2 + 1 });
   };
-  const lantern = (x: number, z: number, rot: number) => {
+  const lantern = (x: number, z: number, rot: number, hue = 0xff9a3c) => {
     place('lantern', x, z, rot);
     taken.push({ x, z, r: 1 });
-    lamps.push({ x: x + Math.sin(rot), y: heightAt(x, z) + 2.35, z: z + Math.cos(rot), color: 0xff9a3c, power: 1 });
+    lamps.push({ x: x + Math.sin(rot), y: heightAt(x, z) + 2.35, z: z + Math.cos(rot), color: hue, power: 1 });
   };
 
   // The fence, with a gate on every side
@@ -241,10 +241,11 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   lantern(47, 2.8, Math.PI);
   lantern(-30, -1, 0);
   lantern(-15, -39, 0.8);
+  const TRAIL_LIGHT = 0xffc47a; // Paler, so that what is green stays green
   // Few and far between on the trail: one always sees the next one, but not what is in between
-  lantern(5, 60, -Math.PI / 2);
-  lantern(4, 44, Math.PI / 2);
-  lantern(4.4, 30, -Math.PI / 2);
+  lantern(5, 60, -Math.PI / 2, TRAIL_LIGHT);
+  lantern(4, 44, Math.PI / 2, TRAIL_LIGHT);
+  lantern(4.4, 30, -Math.PI / 2, TRAIL_LIGHT);
 
   // Graves in rows, never quite straight
   const graves: { x: number; z: number }[] = [];
@@ -279,6 +280,19 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   const offRoad = (x: number, z: number, d = 3.6) => pathDistance(x, z) > d;
   const nearChurch = (x: number, z: number) => Math.hypot(x - CHURCH.x, z - CHURCH.z) < 21;
 
+  // Tall grass along the edges of the trail
+  for (let i = 1; i < TRAIL.length; i++) {
+    const [ax, az] = TRAIL[i - 1];
+    const [bx, bz] = TRAIL[i];
+    const long = Math.hypot(bx - ax, bz - az);
+    for (let d = 0; d < long; d += 0.16) {
+      const o = (random() < 0.5 ? -1 : 1) * random(2.7, 8);
+      const x = ax + ((bx - ax) * d - (bz - az) * o) / long;
+      const z = az + ((bz - az) * d + (bx - ax) * o) / long;
+      if (isOutside(x, z) && trailDistance(x, z) > 2.6) place(random() < 0.5 ? 'grass' : 'grass_B', x, z, random(0, 6), random(0.8, 1.4), 0.02);
+    }
+  }
+
   // The woods close in on the trail
   for (let i = 1; i < TRAIL.length - 1; i++) {
     const [ax, az] = TRAIL[i - 1];
@@ -292,8 +306,8 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
           const x = ax + (bx - ax) * k - ((bz - az) / long) * o;
           const z = az + (bz - az) * k + ((bx - ax) / long) * o;
           if (trailDistance(x, z) < TRAIL_WIDTH + 0.5 || !isOutside(x, z) || !isFree(x, z, 0.7)) continue;
-          // Bare ones closest, so that the moon gets in, and thick ones behind
-          const kinds = out < TRAIL_WIDTH + 2 ? ['bare_L', 'dead_L', 'dead_M', 'bare_M', 'pine_S'] : ['pine_L', 'pine_M', 'pine_L', 'oak', 'bare_L'];
+          // Smaller ones closest, so that the moon gets in, and thick ones behind
+          const kinds = out < TRAIL_WIDTH + 2 ? ['pine_S', 'oak_S', 'pine_M', 'bare_M', 'pine_S'] : ['pine_L', 'pine_M', 'pine_L', 'oak', 'oak'];
           place(kinds[Math.floor(random(0, 5))], x, z, random(0, 6.28), random(1.1, 1.6), 0.05);
           taken.push({ x, z, r: 0.9 });
           if (random() < 0.5) place('bush', x + random(-1, 1), z + random(-1, 1), random(0, 6), random(0.8, 1.5), 0.05);
@@ -302,7 +316,7 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
 
   scatter(['dead_L', 'dead_M'], 9, 5, 32, 1.6, [1, 1.35], (x, z) => isInside(x, z) && offRoad(x, z, 2.5));
   scatter(['shrine', 'coffin', 'bench', 'jack', 'pumpkin'], 20, 5, 32, 1.2, [0.95, 1.05], (x, z) => isInside(x, z) && offRoad(x, z, 2.2));
-  scatter(['oak', 'oak_S', 'pine_M', 'pine_L', 'pine_L', 'bare_L', 'autumn_L', 'autumn_M'], 330, 26, WORLD_RADIUS, 1.3, [1, 1.6], (x, z, d) =>
+  scatter(['oak', 'oak_S', 'pine_M', 'pine_L', 'pine_L', 'oak', 'pine_M', 'autumn_M'], 330, 26, WORLD_RADIUS, 1.3, [1, 1.6], (x, z, d) =>
     isOutside(x, z) && offRoad(x, z) && !nearChurch(x, z) && clearings(x, z) < (d - 30) / 60);
   scatter(['bare_M', 'dead_L', 'dead_M', 'bare_L', 'pine_S'], 60, 26, WORLD_RADIUS, 1.1, [1, 1.5], (x, z) => isOutside(x, z) && offRoad(x, z) && !nearChurch(x, z));
   scatter(['gravestone', 'marker_A', 'grave_broken'], 16, 30, 72, 1.2, [0.9, 1.1], (x, z) => isOutside(x, z) && offRoad(x, z, 4.2));

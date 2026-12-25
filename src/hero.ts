@@ -53,7 +53,7 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), flame);
   bulb.position.y = -0.85;
   lantern.add(bulb);
-  const light = new THREE.PointLight(0xffb070, 17, 19, 1.5);
+  const light = new THREE.PointLight(0xffc890, 17, 19, 1.5);
   light.layers.enable(FOG_LAYER);
   scene.add(light);
 
