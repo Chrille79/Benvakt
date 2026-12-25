@@ -5,7 +5,7 @@ import type { Audio } from './audio';
 import type { Fx } from './fx';
 import type { Horde } from './horde';
 import { FOG_LAYER } from './night';
-import { heightAt, WORLD_RADIUS } from './layout';
+import { heightAt, mayWalk, START } from './layout';
 import type { Nav } from './nav';
 import { HERO } from './tuning';
 import { angleDiff, clamp, damp, rand } from './util';
@@ -101,13 +101,14 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
     },
     leap: 0, // From 1 to 0 on the way into a weapon
     seat: null as null | { x: number; z: number; yaw: number; work: boolean },
-    reset() {
-      pos.set(0, heightAt(0, 0), 0);
+    isChurchOpen: false,
+    reset(from: { x: number; z: number; yaw: number } = START) {
+      pos.set(from.x, heightAt(from.x, from.z), from.z);
       vel.set(0, 0, 0);
       rise = 0;
       isUp = false;
       hero.perched = 0;
-      Object.assign(hero, { hp: HERO.hp, dead: false, dodge: 0, dodgeWait: 0, swing: 0, stagger: 0, leap: 0, seat: null, yaw: Math.atan2(-0.5, -0.79) });
+      Object.assign(hero, { hp: HERO.hp, dead: false, dodge: 0, dodgeWait: 0, swing: 0, stagger: 0, leap: 0, seat: null, yaw: from.yaw });
       play('idle', 0);
     },
     hurt(damage: number, fromX: number, fromZ: number): boolean {
@@ -222,10 +223,10 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
           pos.z = fromZ;
         }
         nav.climb(pos, fromX, fromZ, pos.y);
-        const out = Math.hypot(pos.x, pos.z);
-        if (out > WORLD_RADIUS - 1) {
-          pos.x *= (WORLD_RADIUS - 1) / out;
-          pos.z *= (WORLD_RADIUS - 1) / out;
+        if (!mayWalk(pos.x, pos.z, hero.isChurchOpen)) {
+          if (mayWalk(pos.x, fromZ, hero.isChurchOpen)) pos.z = fromZ;
+          else if (mayWalk(fromX, pos.z, hero.isChurchOpen)) pos.x = fromX;
+          else pos.set(fromX, pos.y, fromZ);
         }
         const speed = Math.hypot(vel.x, vel.z);
         if (!hero.dead && hero.dodge <= 0 && hero.swing <= 0) {

@@ -24,7 +24,7 @@ const BUCKET = 4;
 const STEEP = 1;
 
 /** Which way to go to reach the hero, for all skeletons at once: one search from the hero and outwards. */
-export function createNav() {
+export function createNav(): Nav {
   const colliders: Collider[] = [];
   const buckets = new Map<number, Collider[]>();
   const blocked = new Uint8Array(SIZE * SIZE);
@@ -71,7 +71,16 @@ export function createNav() {
   };
 
   let dirty = true;
+  let twin: { changed: () => void } | null = null;
   return {
+    /** Another search on the same map, for the way to something else than the hero. */
+    share() {
+      const other = createNav();
+      other.follow(colliders);
+      twin = other;
+      return other;
+    },
+    follow: (list: Collider[]) => void (colliders.push(...list), (dirty = true)),
     colliders,
     roofs: [] as Roof[],
     add(x: number, z: number, r: number, top?: number): Collider {
@@ -86,7 +95,10 @@ export function createNav() {
       dirty = true;
       return c;
     },
-    changed: () => void (dirty = true),
+    changed: () => {
+      dirty = true;
+      twin?.changed();
+    },
     /** Push something round out of whatever it stands in. */
     collide(p: { x: number; z: number }, radius: number, y = -Infinity) {
       for (let bx = -1; bx <= 1; bx += 2)
@@ -198,4 +210,19 @@ export function createNav() {
     },
   };
 }
-export type Nav = ReturnType<typeof createNav>;
+export interface Nav {
+  colliders: Collider[];
+  roofs: Roof[];
+  share(): Nav;
+  follow(list: Collider[]): void;
+  add(x: number, z: number, r: number, top?: number): Collider;
+  changed(): void;
+  collide(p: { x: number; z: number }, radius: number, y?: number): void;
+  roofAt(x: number, z: number): number;
+  floor(x: number, z: number, y: number): number;
+  climb(p: { x: number; z: number }, x: number, z: number, y: number): void;
+  isOpen(x: number, z: number): boolean;
+  isReachable(x: number, z: number): boolean;
+  search(x: number, z: number): void;
+  direction(x: number, z: number, out: { x: number; z: number }): boolean;
+}

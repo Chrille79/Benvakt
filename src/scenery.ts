@@ -1,8 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { color, float, mix, mx_noise_float, positionWorld, smoothstep as sstep, attribute, normalWorld } from 'three/tsl';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loadModel, moonRim, type Model } from './assets';
-import { CHURCH, cliffAt, CLIFFS, COURSES, CRYPT, heightAt, PILLAR, MOON_DIR, pathDistance, WEAPON_SPOTS, WORLD_RADIUS, YARD } from './layout';
+import { CHURCH, CRYPT, FLAME, heightAt, MOON_DIR, pathDistance, TRAIL, TRAIL_WIDTH, trailDistance, WEAPON_SPOTS, WORLD_RADIUS, YARD } from './layout';
 import type { Collider, Nav } from './nav';
 import { seeded } from './util';
 
@@ -19,6 +18,7 @@ interface Prop {
   rubble: Rubble;
   toughness: number;
   colliders: Collider[];
+  whole: { toughness: number; matrix: THREE.Matrix4 };
   gone: boolean;
 }
 
@@ -49,8 +49,10 @@ const SPECS: Record<string, Spec> = {
   coffin: { file: g('coffin'), r: 1.1, rubble: 'wood', toughness: 3 },
   bench: { file: g('bench'), r: 0.6, rubble: 'wood', toughness: 2 },
   lantern: { file: g('post_lantern'), r: 0.3 },
+  flame: { file: g('lantern_standing'), r: 0.3 },
   jack: { file: g('pumpkin_orange_jackolantern'), r: 0.6 },
   pumpkin: { file: g('pumpkin_orange'), r: 0.4, rubble: 'wood', toughness: 1 },
+  gate: { file: g('fence_gate') },
   path_A: { file: g('path_A'), shadow: false },
   path_B: { file: g('path_B'), shadow: false },
   path_C: { file: g('path_C'), shadow: false },
@@ -102,11 +104,6 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   for (let i = 0; i < pos.count; i++) {
     pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
     trail[i] = pathDistance(pos.getX(i), pos.getZ(i));
-    for (const c of CLIFFS)
-      for (const [rx, rz] of c.ramps) {
-        const along = (pos.getX(i) - c.x) * rx + (pos.getZ(i) - c.z) * rz;
-        if (along > c.r - 3 && along < c.r + 16) trail[i] = Math.min(trail[i], 0.7 + Math.abs((pos.getX(i) - c.x) * rz - (pos.getZ(i) - c.z) * rx));
-      }
   }
   ground.setAttribute('trail', new THREE.BufferAttribute(trail, 1));
   ground.computeVertexNormals();
@@ -137,8 +134,6 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   const taken: { x: number; z: number; r: number }[] = [
     { x: 0, z: 0, r: 4 },
     ...WEAPON_SPOTS.map((w) => ({ x: w.x, z: w.z, r: 4 })),
-    ...COURSES.flatMap((c) => c.steps.map(([x, z]) => ({ x, z, r: 2 }))),
-    ...CLIFFS.flatMap((c) => [{ x: c.x, z: c.z, r: c.r + 2.6 }, ...c.ramps.flatMap(([rx, rz]) => [3, 6, 9, 12, 15, 17].map((d) => ({ x: c.x + rx * (c.r + d), z: c.z + rz * (c.r + d), r: 3 })))]),
   ];
   const isFree = (x: number, z: number, r: number) => !taken.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + r);
 
@@ -156,6 +151,7 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
     list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), spin, new THREE.Vector3().setScalar(scale)));
     const prop: Prop = {
       model, index: list.length - 1, x, y, z, gone: false,
+      whole: { toughness: spec.toughness ?? Infinity, matrix: list[list.length - 1] },
       size: scale, rubble: spec.rubble ?? 'stone', toughness: spec.toughness ?? Infinity,
       colliders: spec.r ? [nav.add(x, z, spec.r * scale, topOf(model, y, scale))] : [],
     };
@@ -245,56 +241,10 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   lantern(47, 2.8, Math.PI);
   lantern(-30, -1, 0);
   lantern(-15, -39, 0.8);
-  lantern(3, 35, -Math.PI / 2);
-
-  // Boulders along the foot of the cliffs, and small ones on the edge
-  for (const c of CLIFFS) {
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2 + random(-0.1, 0.1);
-      const isFoot = i % 2 === 0;
-      const d = c.r + (isFoot ? random(1.9, 2.6) : random(-0.5, 0.1));
-      const x = c.x + Math.cos(a) * d;
-      const z = c.z + Math.sin(a) * d;
-      const isInWay = COURSES.some((q) => q.steps.some((p) => Math.hypot(p[0] - x, p[1] - z) < 3)) || c.ramps.some(([rx, rz]) => Math.cos(a) * rx + Math.sin(a) * rz > 0.75) || (!isFoot && Math.cos(a) * c.face[0] + Math.sin(a) * c.face[1] > 0.3);
-      if (!isInWay) place(random() < 0.6 ? 'rock' : 'rock_B', x, z, random(0, 6), isFoot ? random(0.8, 1.4) : random(0.25, 0.45), 0.3);
-    }
-    lantern(c.x + c.ramps[0][0] * (c.r + 15) + c.ramps[0][1] * 2.8, c.z + c.ramps[0][1] * (c.r + 15) + c.ramps[0][0] * 2.8, 0);
-    for (let i = 0; i < 24; i++) {
-      const a = random(0, 6.28);
-      const d = random(2, c.r - 0.8);
-      place(random() < 0.5 ? 'grass' : 'grass_B', c.x + Math.cos(a) * d, c.z + Math.sin(a) * d, a, random(0.5, 1), 0.02);
-    }
-  }
-
-  // Pillars to jump between
-  const pillars: THREE.BufferGeometry[] = [];
-  for (const { steps } of COURSES)
-    for (const [x, z, top] of steps) {
-      const y = heightAt(x, z);
-      const h = top - y;
-      const part = (geometry: THREE.BufferGeometry, hex: string, at: number) => {
-        const g = geometry.toNonIndexed();
-        g.rotateY(random(0, 1)).translate(x, y + at, z);
-        const c = new THREE.Color(hex);
-        const tint = new Float32Array(g.attributes.position.count * 3);
-        for (let i = 0; i < tint.length; i += 3) c.toArray(tint, i);
-        g.setAttribute('color', new THREE.BufferAttribute(tint, 3));
-        g.computeVertexNormals();
-        pillars.push(g);
-      };
-      const layers = Math.max(1, Math.round(h / 1.6));
-      for (let i = 0; i < layers; i++) {
-        const tall = h / layers;
-        part(new THREE.CylinderGeometry(PILLAR - 0.16 + random(-0.05, 0.05), PILLAR + 0.02, tall + 0.6, 8), i % 2 ? '#5d6479' : '#6d758b', tall * (i + 0.5) - 0.45);
-      }
-      part(new THREE.CylinderGeometry(PILLAR + 0.06, PILLAR + 0.12, 0.32, 8), '#8f98ae', h - 0.16);
-      nav.add(x, z, PILLAR, y + h);
-    }
-  const pillarMaterial = new THREE.MeshLambertNodeMaterial({ vertexColors: true });
-  pillarMaterial.emissiveNode = moonRim(0.7);
-  const pillarMesh = new THREE.Mesh(mergeGeometries(pillars)!, pillarMaterial);
-  pillarMesh.castShadow = pillarMesh.receiveShadow = true;
-  scene.add(pillarMesh);
+  // Few and far between on the trail: one always sees the next one, but not what is in between
+  lantern(5, 60, -Math.PI / 2);
+  lantern(4, 44, Math.PI / 2);
+  lantern(4.4, 30, -Math.PI / 2);
 
   // Graves in rows, never quite straight
   const graves: { x: number; z: number }[] = [];
@@ -327,26 +277,41 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   const isInside = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) < YARD - 1.5;
   const clearings = (x: number, z: number) => Math.sin(x * 0.11 + 2) * Math.cos(z * 0.13 - 1);
   const offRoad = (x: number, z: number, d = 3.6) => pathDistance(x, z) > d;
-  /** In front of a weapon on a cliff, where it needs to see. */
-  const inSight = (x: number, z: number) =>
-    CLIFFS.some((c) => {
-      const d = Math.hypot(x - c.x, z - c.z);
-      return d < 34 && ((x - c.x) * c.face[0] + (z - c.z) * c.face[1]) / d > 0.8;
-    });
   const nearChurch = (x: number, z: number) => Math.hypot(x - CHURCH.x, z - CHURCH.z) < 21;
+
+  // The woods close in on the trail
+  for (let i = 1; i < TRAIL.length - 1; i++) {
+    const [ax, az] = TRAIL[i - 1];
+    const [bx, bz] = TRAIL[i];
+    const long = Math.hypot(bx - ax, bz - az);
+    for (let d = 0; d < long; d += 1.9)
+      for (const side of [-1, 1])
+        for (const out of [TRAIL_WIDTH + 0.9, TRAIL_WIDTH + 3.4]) {
+          const k = d / long;
+          const o = side * (out + random(-0.3, 1));
+          const x = ax + (bx - ax) * k - ((bz - az) / long) * o;
+          const z = az + (bz - az) * k + ((bx - ax) / long) * o;
+          if (trailDistance(x, z) < TRAIL_WIDTH + 0.5 || !isOutside(x, z) || !isFree(x, z, 0.7)) continue;
+          // Bare ones closest, so that the moon gets in, and thick ones behind
+          const kinds = out < TRAIL_WIDTH + 2 ? ['bare_L', 'dead_L', 'dead_M', 'bare_M', 'pine_S'] : ['pine_L', 'pine_M', 'pine_L', 'oak', 'bare_L'];
+          place(kinds[Math.floor(random(0, 5))], x, z, random(0, 6.28), random(1.1, 1.6), 0.05);
+          taken.push({ x, z, r: 0.9 });
+          if (random() < 0.5) place('bush', x + random(-1, 1), z + random(-1, 1), random(0, 6), random(0.8, 1.5), 0.05);
+        }
+  }
 
   scatter(['dead_L', 'dead_M'], 9, 5, 32, 1.6, [1, 1.35], (x, z) => isInside(x, z) && offRoad(x, z, 2.5));
   scatter(['shrine', 'coffin', 'bench', 'jack', 'pumpkin'], 20, 5, 32, 1.2, [0.95, 1.05], (x, z) => isInside(x, z) && offRoad(x, z, 2.2));
   scatter(['oak', 'oak_S', 'pine_M', 'pine_L', 'pine_L', 'bare_L', 'autumn_L', 'autumn_M'], 330, 26, WORLD_RADIUS, 1.3, [1, 1.6], (x, z, d) =>
-    isOutside(x, z) && offRoad(x, z) && !nearChurch(x, z) && !inSight(x, z) && clearings(x, z) < (d - 30) / 60);
-  scatter(['bare_M', 'dead_L', 'dead_M', 'bare_L', 'pine_S'], 60, 26, WORLD_RADIUS, 1.1, [1, 1.5], (x, z) => isOutside(x, z) && offRoad(x, z) && !nearChurch(x, z) && !inSight(x, z));
-  scatter(['gravestone', 'marker_A', 'grave_broken'], 16, 30, 72, 1.2, [0.9, 1.1], (x, z) => isOutside(x, z) && offRoad(x, z, 2.5));
+    isOutside(x, z) && offRoad(x, z) && !nearChurch(x, z) && clearings(x, z) < (d - 30) / 60);
+  scatter(['bare_M', 'dead_L', 'dead_M', 'bare_L', 'pine_S'], 60, 26, WORLD_RADIUS, 1.1, [1, 1.5], (x, z) => isOutside(x, z) && offRoad(x, z) && !nearChurch(x, z));
+  scatter(['gravestone', 'marker_A', 'grave_broken'], 16, 30, 72, 1.2, [0.9, 1.1], (x, z) => isOutside(x, z) && offRoad(x, z, 4.2));
   scatter(['rock', 'rock_B'], 26, 26, WORLD_RADIUS, 1.4, [0.8, 1.7], (x, z) => isOutside(x, z) && offRoad(x, z));
   // A wall of forest that nobody gets through
   scatter(['pine_L', 'pine_M', 'oak', 'bare_L', 'pine_L'], 420, WORLD_RADIUS + 1, WORLD_RADIUS + 24, 1, [1.2, 2], () => true);
   scatter(['bush'], 190, YARD, WORLD_RADIUS, 0, [0.9, 1.9], (x, z) => isOutside(x, z) && offRoad(x, z, 3) && isFree(x, z, 0.4));
   scatter(['bush'], 16, 6, 32, 0, [0.6, 0.95], (x, z) => isInside(x, z) && offRoad(x, z, 2.6) && isFree(x, z, 0.5));
-  scatter(['grass', 'grass_B'], 2600, 3, WORLD_RADIUS, 0, [0.6, 1.15], (x, z) => offRoad(x, z, 1.8) && isFree(x, z, -0.4) && cliffAt(x, z) < 0.02);
+  scatter(['grass', 'grass_B'], 2600, 3, WORLD_RADIUS, 0, [0.6, 1.15], (x, z) => offRoad(x, z, 1.8) && isFree(x, z, -0.4));
 
   // Stones on the roads
   for (let i = 0; i < 260; i++) {
@@ -363,6 +328,32 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
     const v = new THREE.Vector3().setFromMatrixPosition(p);
     lamps.push({ x: v.x, y: v.y + 1.5, z: v.z, color: 0xffb060, power: 0.6 });
   }
+
+  // The flame that must not go out
+  place('flame', FLAME.x, FLAME.z, 0, 2.6);
+  const flameLamp: Lamp = { x: FLAME.x, y: heightAt(FLAME.x, FLAME.z) + 2.1, z: FLAME.z, color: 0xffc070, power: 2.4 };
+  lamps.push(flameLamp);
+  const fire = new THREE.Mesh(new THREE.IcosahedronGeometry(0.3, 2).scale(1, 1.5, 1), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(9, 4.6, 1.3), fog: false }));
+  fire.position.set(flameLamp.x, flameLamp.y - 0.75, flameLamp.z);
+  scene.add(fire);
+
+  // Gates that open and close: the one behind the hero, and the one to the church
+  const gateModel = models.gate;
+  const gates = [YARD, -YARD].map((z) => {
+    const mesh = new THREE.Mesh(gateModel.geometry, gateModel.material);
+    mesh.position.set(0, heightAt(0, z), z);
+    mesh.scale.set(1, 1.25, 1);
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+    const colliders = [-1.8, -1.1, -0.4, 0.4, 1.1, 1.8].map((x) => nav.add(x, z, 0.5));
+    return { mesh, colliders };
+  });
+  const setGate = (i: number, isOpen: boolean) => {
+    gates[i].mesh.visible = !isOpen;
+    for (const c of gates[i].colliders) c.off = isOpen;
+    nav.changed();
+  };
+  setGate(0, true);
 
   const meshes: Record<string, THREE.InstancedMesh> = {};
   for (const [name, matrices] of Object.entries(placed)) {
@@ -391,8 +382,20 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
 
   nav.search(0, 0);
   return {
-    lamps,
+    lamps, flameLamp, fire, setGate,
     graves: graves.filter((p) => nav.isReachable(p.x, p.z)),
+    /** Puts back what was blown away. */
+    restore() {
+      for (const p of props) {
+        p.toughness = p.whole.toughness;
+        if (!p.gone) continue;
+        p.gone = false;
+        for (const c of p.colliders) c.off = false;
+        meshes[p.model].setMatrixAt(p.index, p.whole.matrix);
+        meshes[p.model].instanceMatrix.needsUpdate = true;
+      }
+      nav.changed();
+    },
     /** Everything breakable within reach of a blast. */
     destroy(x: number, z: number, radius: number, power: number, onGone: (p: Prop) => void) {
       let changed = false;

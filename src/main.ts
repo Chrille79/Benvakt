@@ -1,17 +1,18 @@
 import * as THREE from 'three/webgpu';
 import { sight } from './assets';
-import { createAreas } from './areas';
 import { createAudio } from './audio';
 import { createBolts } from './bolts';
+import { createEyes } from './eyes';
 import { createFx } from './fx';
 import { createHero } from './hero';
 import { createHorde, type Prey, type Skeleton } from './horde';
-import { cliffAt, heightAt } from './layout';
+import { FLAME, heightAt, START } from './layout';
 import { createNav } from './nav';
 import { createNight } from './night';
 import { createScenery } from './scenery';
-import { CRANK_TIME, HERO, HORDE, NIGHT, WEAPONS } from './tuning';
-import { clamp, damp, lerp, pick, rand, smoothstep } from './util';
+import { CRANK_TIME, HERO, STROKES, VIGIL, WEAPONS } from './tuning';
+import { clamp, damp, lerp, rand, smoothstep } from './util';
+import { createVigil } from './vigil';
 import { createWeapons, type Weapon } from './weapons';
 
 const $ = <T extends HTMLElement>(q: string) => document.querySelector<T>(q)!;
@@ -123,10 +124,6 @@ async function main() {
   type Phase = 'menu' | 'play' | 'dead' | 'won';
   let phase: Phase = 'menu';
   let paused = false;
-  let clock = 0; // Seconds since midnight
-  let hour = -1;
-  let spawnTimer = 0;
-  let rush = 0;
   let endTimer = 0;
   let work = 0;
   let storm = 25;
@@ -136,32 +133,15 @@ async function main() {
     message = text;
     messageTimer = seconds;
   };
-  const view = { yaw: Math.atan2(-0.5, -0.79), pitch: -0.05, fov: 62, pos: new THREE.Vector3(0, 4, 8), look: new THREE.Vector3() };
+  const view = { yaw: START.yaw, pitch: -0.05, fov: 62, pos: new THREE.Vector3(0, 4, 8), look: new THREE.Vector3() };
 
-  /** One that hunts the hero wherever he goes, out of the dark. */
-  const spawn = () => {
-    for (let i = 0; i < 12; i++) {
-      const a = rand(0, Math.PI * 2);
-      const d = rand(30, 42);
-      const x = hero.pos.x + Math.sin(a) * d;
-      const z = hero.pos.z + Math.cos(a) * d;
-      if (Math.hypot(x, z) > 84 || cliffAt(x, z) > 0.02 || !nav.isReachable(x, z)) continue;
-      const s = horde.spawn(horde.randomKind(clock / (NIGHT.seconds / NIGHT.hours)), x, z, false);
-      if (s) s.hunter = true;
-      return;
-    }
-  };
   const begin = () => {
     leave();
     horde.clear();
-    weapons.reset();
-    hero.reset();
-    areas.reset();
+    vigil.begin();
+    eyes.reset();
     bolts.clear();
-    Object.assign(view, { yaw: Math.atan2(-0.5, -0.79), pitch: -0.05 });
-    clock = 0;
-    hour = -1;
-    rush = 0;
+    Object.assign(view, { yaw: START.yaw, pitch: -0.02 });
     combo = 0;
     storm = 25;
     phase = 'play';
@@ -191,30 +171,18 @@ async function main() {
     startButton.textContent = 'Fortsätt';
   };
   document.addEventListener('pointerlockchange', () => void (document.pointerLockElement || pause()));
-  const time = () => {
-    const minutes = Math.floor((clock / NIGHT.seconds) * NIGHT.hours * 60);
-    return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-  };
-
-  const areas = createAreas(scene, nav, horde, hero, fx, audio, scenery, (z) => {
-    say(`${z.name} vaknar!`, 3);
-    fx.rumble(0.45, hero.pos.x, hero.pos.z, hero.pos);
-    audio.boom(z.x, z.z, 0.5);
-  });
+  const vigil = createVigil(nav, horde, hero, fx, audio, night, scenery, weapons, say);
+  const eyes = createEyes(scene, audio);
   const bolts = createBolts(scene, hero, fx, audio);
   horde.onCast.push(bolts.cast);
-  const result = () => {
-    const best = Number(localStorage.getItem('benvakt-bast') ?? 0);
-    const points = areas.stats.points;
-    if (points > best) localStorage.setItem('benvakt-bast', String(points));
-    return `Du samlade ${points} kristaller och slog sönder ${horde.stats.killed} skelett.\n${points > best ? 'Nytt rekord!' : `Ditt rekord är ${best}.`}`;
-  };
+  const result = () => `${horde.stats.killed} skelett krossade. Lyktan hade ${Math.round((vigil.flame / VIGIL.flame) * 100)} % kvar.\n${vigil.losses ? `Du försökte ${vigil.losses + 1} gånger.` : 'Och du klarade det på första försöket.'}`;
   const heroPrey: Prey = { x: 0, y: 0, z: 0, reach: 1.75, hurt: (damage, s) => void hero.hurt(damage, s.x, s.z) };
   const weaponPrey = new Map<Weapon, Prey>(weapons.list.map((w) => [w, { x: w.x, y: w.y, z: w.z, reach: w.collider.r + 1.25, hurt: (damage) => weapons.hurt(w, damage) }]));
   const preyOf = (s: Skeleton): Prey | null => {
     if (hero.dead) return null;
-    if (manned) return weaponPrey.get(manned)!;
     const d = Math.hypot(hero.pos.x - s.x, hero.pos.z - s.z);
+    if (!s.hunter && !(d < VIGIL.notice && !manned)) return vigil.prey;
+    if (manned) return weaponPrey.get(manned)!;
     for (const w of weapons.list) if (w.crank > 0 && w.hp > 0 && Math.hypot(w.x - s.x, w.z - s.z) < Math.min(9, d * 0.8)) return weaponPrey.get(w)!;
     return heroPrey;
   };
@@ -282,64 +250,52 @@ async function main() {
     heroPrey.z = hero.pos.z;
 
     if (phase === 'play') {
-      clock += dt;
-      const h = Math.floor(clock / (NIGHT.seconds / NIGHT.hours));
-      if (h !== hour) {
-        hour = h;
-        audio.bell(h === 0 ? 3 : Math.min(h, 5));
-        night.lightning();
-        if (h > 0) rush = HORDE.hunters + h * HORDE.huntersPerHour;
-        const grown = h > 0 && h < NIGHT.hours ? areas.regrow() : [];
-        const strikes = ['', 'ett', 'två', 'tre', 'fyra', 'fem'][h];
-        if (h === 0) say('Samla så många kristaller du hinner före klockan sex', 6);
-        else if (h < NIGHT.hours) say(`Klockan slår ${strikes}. ${grown.length ? `Nya kristaller: ${grown.join(' och ')}` : 'Några är ute efter dig …'}`, 5);
-      }
       storm -= dt;
       if (storm < 0) {
         storm = rand(22, 48);
         night.lightning();
         audio.thunder();
       }
-      spawnTimer -= dt;
-      if (rush > 0 && spawnTimer <= 0 && clock < NIGHT.seconds * 0.97) {
-        spawnTimer = 0.25;
-        rush--;
-        spawn();
-      }
-      if (hero.dead) {
+      if (hero.dead || vigil.phase === 'lost') {
+        if (!hero.dead) say('Lyktan slocknade …', 3);
+        vigil.losses++;
         phase = 'dead';
         endTimer = 2.6;
         leave();
         slow = 1.2;
-      } else if (clock >= NIGHT.seconds) {
+      } else if (vigil.phase === 'done') {
         phase = 'won';
-        endTimer = 7;
+        endTimer = 3;
         leave();
-        audio.bell(6);
       }
-    } else if (phase === 'won' && horde.list.length && Math.random() < dt * 40) {
-      const s = pick(horde.list);
-      horde.kill(s, 0, 2, 0, 1.4);
     }
     if (phase === 'dead' || phase === 'won') {
       const before = endTimer;
       endTimer -= real;
       if (before > 0 && endTimer <= 0) {
-        if (phase === 'dead') showEnd('NATTEN TOG DIG', `Klockan var ${time()}.\n${result()}`);
-        else showEnd('GRYNING', `Du överlevde natten!\n${result()}`);
+        if (phase === 'dead') {
+          bolts.clear();
+          vigil.restart();
+          Object.assign(view, { yaw: hero.yaw, pitch: -0.05 });
+          phase = 'play';
+          say('Lyktan brinner igen. Skydda den', 4);
+        } else showEnd('KYRKOGÅRDEN HÖLL', result());
       }
     }
-    areas.update(dt, clock / (NIGHT.seconds / NIGHT.hours), phase === 'play');
+    vigil.update(dt, phase === 'play');
+    eyes.update(dt, hero.pos);
     horde.update(dt, hero.pos, preyOf);
     weapons.update(dt);
     bolts.update(dt);
     navTimer -= dt;
     if (navTimer <= 0) {
       navTimer = 0.25;
-      nav.search(manned ? hero.pos.x : hero.pos.x, hero.pos.z);
+      nav.search(hero.pos.x, hero.pos.z);
+      if (++searches % 4 === 0) vigil.search();
     }
   };
   let navTimer = 0;
+  let searches = 0;
 
   // ------------------------------------------------------------ Camera
   const goal = new THREE.Vector3();
@@ -403,7 +359,7 @@ async function main() {
   };
 
   // ------------------------------------------------------------ What is written on the screen
-  const hud = { clock: $('#clock b'), bar: $('#clock span'), count: $('#clock small'), points: $('#points b'), life: $('#life span'), weapon: $('#weapon'), hint: $('#hint'), cross: $('#cross'), combo: $('#combo'), fps: $('#fps') };
+  const hud = { top: $('#clock'), clock: $('#clock b'), bar: $('#clock span'), count: $('#clock small'), life: $('#life span'), weapon: $('#weapon'), hint: $('#hint'), cross: $('#cross'), combo: $('#combo'), fps: $('#fps') };
   const signs = weapons.list.map(() => {
     const el = document.createElement('div');
     el.className = 'sign';
@@ -423,33 +379,29 @@ async function main() {
       el.dataset.state = w.hp <= 0 ? 'broken' : w.crank > 0 ? 'auto' : 'ready';
       el.innerHTML = `<b>${WEAPONS[w.kind].name}</b> ${Math.round(d)} m${w.hp <= 0 ? ' · trasig' : ''}`;
     });
-  const zoneSigns = areas.zones.map(() => {
-    const el = document.createElement('div');
-    el.className = 'sign';
-    el.dataset.state = 'zone';
-    $('#hud').append(el);
-    return el;
-  });
-  const drawZones = () =>
-    areas.zones.forEach((z, i) => {
-      const el = zoneSigns[i];
-      const d = Math.hypot(z.x - hero.pos.x, z.z - hero.pos.z);
-      point.set(z.x, heightAt(z.x, z.z) + 9, z.z).project(camera);
-      el.hidden = phase !== 'play' || manned !== null || d < z.r || z.left === 0 || point.z > 1 || Math.abs(point.x) > 0.95;
-      if (el.hidden) return;
-      el.style.transform = `translate(${((point.x + 1) / 2) * innerWidth}px, ${clamp(((1 - point.y) / 2) * innerHeight, 120, innerHeight * 0.7)}px) translate(-50%, -100%)`;
-      el.innerHTML = `<b>${z.name}</b> ◆ ${z.left} · ${Math.round(d)} m`;
-    });
+  const flameSign = document.createElement('div');
+  flameSign.className = 'sign';
+  $('#hud').append(flameSign);
+  /** Where the flame is, when one has turned away from it. */
+  const drawFlame = () => {
+    point.set(FLAME.x, 4.4, FLAME.z).project(camera);
+    flameSign.hidden = phase !== 'play' || vigil.phase === 'walk' || vigil.phase === 'open' || Math.hypot(FLAME.x - hero.pos.x, FLAME.z - hero.pos.z) < 7 || point.z > 1 || Math.abs(point.x) > 1.05;
+    if (flameSign.hidden) return;
+    flameSign.style.transform = `translate(${((point.x + 1) / 2) * innerWidth}px, ${Math.max(110, ((1 - point.y) / 2) * innerHeight)}px) translate(-50%, -100%)`;
+    flameSign.dataset.state = vigil.flame < VIGIL.flame * 0.35 ? 'broken' : 'ready';
+    flameSign.innerHTML = `<b>Lyktan</b> ${Math.round((vigil.flame / VIGIL.flame) * 100)} %`;
+  };
   let hintText = '';
   const drawHud = (real: number) => {
-    hud.clock.textContent = time();
-    hud.bar.style.width = `${(clock / NIGHT.seconds) * 100}%`;
-    hud.count.textContent = `${horde.stats.killed} skelett krossade`;
-    hud.points.textContent = String(areas.stats.points);
+    const isOn = vigil.phase !== 'walk';
+    hud.top.hidden = !isOn;
+    hud.clock.textContent = vigil.stroke ? `${vigil.stroke} av ${STROKES.length}` : 'Midnatt';
+    hud.bar.style.width = `${(vigil.flame / VIGIL.flame) * 100}%`;
+    hud.count.textContent = vigil.phase === 'fight' ? `Lyktan · ${vigil.left} skelett kvar` : 'Lyktan';
     hud.life.style.width = `${(hero.hp / HERO.hp) * 100}%`;
     messageTimer -= real;
     drawSigns();
-    drawZones();
+    drawFlame();
     const near = manned ?? weapons.nearest(hero.pos.x, hero.pos.y, hero.pos.z, HERO.leapReach);
     hud.weapon.hidden = !near;
     if (near) {
@@ -460,10 +412,10 @@ async function main() {
       $('#weapon .heat').hidden = near.kind !== 'gatling';
       $('#weapon .heat span').style.width = `${near.heat * 100}%`;
     }
-    let text = messageTimer > 0 ? message : '';
+    let text = messageTimer > 0 ? message : phase === 'play' ? vigil.goal : '';
     if (phase === 'play' && near) {
       const def = WEAPONS[near.kind];
-      if (manned) text = near.jammed ? 'Överhettad!' : near.hp < def.hp * 0.25 ? 'Vapnet håller på att gå sönder! <kbd>E</kbd> Ur' : near.ammo < 1 ? 'Slut på skott. Spring till nästa! <kbd>E</kbd>' : near.kind === 'catapult' && clock < 90 ? 'Håll in musknappen och släpp' : text;
+      if (manned) text = near.jammed ? 'Överhettad!' : near.hp < def.hp * 0.25 ? 'Vapnet håller på att gå sönder! <kbd>E</kbd> Ur' : near.ammo < 1 ? 'Slut på skott. Spring till nästa! <kbd>E</kbd>' : near.kind === 'catapult' && vigil.stroke < 2 && messageTimer <= 0 ? 'Håll in musknappen och släpp' : text;
       else if (Math.hypot(near.x - hero.pos.x, near.z - hero.pos.z) > HERO.workReach) text = near.hp > 0 ? '<kbd>E</kbd> Hoppa in' : text;
       else if (near.hp <= 0) text = `<kbd>R</kbd> Håll in för att laga ${def.name.toLowerCase()}n`;
       else text = `<kbd>E</kbd> Hoppa in   <kbd>R</kbd> ${near.hp < def.hp * 0.67 ? 'Laga' : 'Veva igång'}`;
@@ -503,8 +455,7 @@ async function main() {
     fx.update(dt);
     moveCamera(real, elapsed);
     weapons.aim(phase === 'play' ? manned : null);
-    const dawn = phase === 'won' ? lerp(0.5, 1, clamp(1 - endTimer / 7, 0, 1)) : 0.5 * smoothstep(0.88, 1, clock / NIGHT.seconds);
-    night.dawn.value = dawn;
+    const dawn = 0;
     night.hurt.value += ((phase === 'dead' ? 0.9 : phase === 'play' ? smoothstep(45, 0, hero.hp) * 0.75 + Math.max(0, 0.35 - hero.calm) * 0.9 : 0) - night.hurt.value) * damp(9, real);
     night.update(dt, manned ? look.clone().lerp(hero.pos, 0.55) : hero.pos, dawn);
     horde.draw();
@@ -538,7 +489,7 @@ async function main() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       game: {
-        hero, horde, weapons, areas, bolts, createNav, night, fx, nav, scenery, view, camera, renderer, scene, held, pressed, mouse, pace, begin, step, render, spawn,
+        hero, horde, weapons, vigil, eyes, bolts, createNav, night, fx, nav, scenery, view, camera, renderer, scene, held, pressed, mouse, pace, begin, step, render,
         man: (i: number) => {
           leave();
           manned = weapons.list[i];
@@ -546,16 +497,10 @@ async function main() {
           hero.pos.set(manned.x, 0, manned.z);
         },
         leave,
-        setClock: (s: number) => void ((clock = s), (hour = Math.floor(s / (NIGHT.seconds / NIGHT.hours)))),
         get phase() { return phase; },
-        get clock() { return clock; },
         loop: (on: boolean) => { last = performance.now(); return renderer.setAnimationLoop(on ? loop : null); },
       },
     });
-  }
-  for (let i = 0; i < 9; i++) {
-    const s = horde.spawn(pick(['minion', 'minion', 'warrior', 'rogue'] as const), rand(-15, -3), rand(-17, -7), false);
-    if (s) s.yaw = rand(-0.5, 0.7);
   }
   await renderer.setAnimationLoop(loop);
   startButton.disabled = false;

@@ -1,8 +1,10 @@
 # Benvakt
 
-Kristallerna lyser bara på natten, och skeletten vaktar dem. Samla så många du hinner mellan midnatt och gryningen.
-Varje del av kartan sover tills du kommer dit. Vapnen står på klippor med en smal väg upp: därifrån kan du skjuta, veva
-igång dem så att de skjuter själva, eller knuffa skeletten över kanten.
+Följ stigen genom skogen till kyrkogården. Där brinner en lykta som de döda vill släcka. Håll den vid liv i fem klockslag,
+med katapulten, svärdet och det du hinner laga däremellan. Sedan är vägen till kyrkan fri.
+
+Grenen `stigen` är den första platsen på en stig genom skogen. Den öppna världen finns på `main` (taggen `oppen-varld`), och
+ett försök med en spiral upp för ett berg i grenen `spiral`.
 
 ```
 npm install
@@ -27,13 +29,14 @@ Kräver en webbläsare med WebGPU eller WebGL 2.
 ## Var saker finns
 
 - `src/tuning.ts`: alla siffror som styr känslan och svårigheten
-- `src/layout.ts`: banan: vägar, klippor, områden och vapen
+- `src/layout.ts`: stigen, kyrkogården, var man får gå och var vapnet står
 - `src/bolts.ts`: magikernas kulor, mot den som klättrar
-- `src/areas.ts`: kristallerna, och skeletten som vaknar område för område
+- `src/vigil.ts`: natten på kyrkogården: grindarna, klockslagen och lyktan
+- `src/eyes.ts`: ögonen mellan träden
 - `src/scenery.ts`, `src/night.ts`: miljön, ljuset och dimman
 - `src/hero.ts`, `src/horde.ts`, `src/weapons.ts`: hjälten, skeletten och vapnen
 - `src/fx.ts`, `src/audio.ts`: rök, eld, ben och ljud
-- `tools/bot.js`: robotar som spelar nätter, för att hitta fel och mäta svårigheten
+- `tools/bot.js`: en robot som spelar kyrkogården, för att hitta fel och mäta svårigheten
 
 ## Tack till
 
