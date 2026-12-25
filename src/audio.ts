@@ -1,3 +1,4 @@
+import { createMusic } from './music';
 import { clamp, pick, rand } from './util';
 
 const FILES = [
@@ -30,6 +31,7 @@ export function createAudio() {
   const buffers = new Map<string, AudioBuffer>();
   const ear = { x: 0, z: 0, yaw: 0 };
   const last = new Map<string, number>();
+  const music = createMusic();
 
   const start = async () => {
     if (ctx) return void ctx.resume();
@@ -64,6 +66,7 @@ export function createAudio() {
       src.connect(filter).connect(level).connect(out);
       src.start();
     }
+    void music.start(ctx);
     await Promise.all(FILES.map(async (f) => {
       const data = await (await fetch(`assets/audio/${f}.ogg`)).arrayBuffer();
       buffers.set(f, await ctx!.decodeAudioData(data));
@@ -84,7 +87,7 @@ export function createAudio() {
   };
 
   return {
-    start, ear,
+    start, ear, music,
     play(sound: Sound, x = ear.x, z = ear.z, volume = 0.5, rate = 1, gap = 0.035) {
       if (!ctx) return;
       if (ctx.currentTime - (last.get(sound) ?? -1) < gap) return;

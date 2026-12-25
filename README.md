@@ -37,6 +37,8 @@ Kräver en webbläsare med WebGPU eller WebGL 2.
 - `src/eyes.ts`: ögonen mellan träden
 - `src/scenery.ts`, `src/night.ts`: miljön, ljuset och dimman
 - `src/hero.ts`, `src/horde.ts`, `src/weapons.ts`: hjälten, skeletten och vapnen
+- `src/music.ts`: musiken, som byts efter hur många skelett som är vakna i närheten
+- `scripts/prepare-music.py`: gör små filer av originallåtarna i `music-source/` (som inte är med i git)
 - `src/fx.ts`, `src/audio.ts`: rök, eld, ben och ljud
 - `tools/bot.js`: en robot som går rundan, för att hitta fel och mäta svårigheten
 

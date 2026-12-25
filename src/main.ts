@@ -12,7 +12,7 @@ import { createJourney } from './journey';
 import { createNav } from './nav';
 import { createNight } from './night';
 import { createScenery } from './scenery';
-import { CAST_FROM, CRANK_TIME, HERO, STRONGER, WEAPONS } from './tuning';
+import { CAST_FROM, CRANK_TIME, HERO, MUSIC, STRONGER, WEAPONS } from './tuning';
 import { clamp, damp, lerp, rand, smoothstep } from './util';
 import { createWeapons, type Weapon } from './weapons';
 
@@ -475,6 +475,8 @@ async function main() {
     night.update(dt, manned ? look.clone().lerp(hero.pos, 0.55) : hero.pos, dawn);
     horde.draw();
     Object.assign(audio.ear, { x: hero.pos.x, z: hero.pos.z, yaw: manned?.yaw ?? view.yaw });
+    const awake = phase === 'play' ? horde.list.filter((s) => Math.hypot(s.x - hero.pos.x, s.z - hero.pos.z) < MUSIC.reach).length : 0;
+    audio.music.update(awake, paused, real);
   };
   const render = () => night.pipeline.render();
 
@@ -504,7 +506,7 @@ async function main() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       game: {
-        hero, horde, weapons, bow, journey, eyes, bolts, createNav, night, fx, nav, scenery, view, camera, renderer, scene, held, pressed, mouse, pace, begin, step, render,
+        hero, horde, weapons, audio, bow, journey, eyes, bolts, createNav, night, fx, nav, scenery, view, camera, renderer, scene, held, pressed, mouse, pace, begin, step, render,
         man: (i: number) => {
           leave();
           manned = weapons.list[i];

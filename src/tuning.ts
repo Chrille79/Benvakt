@@ -95,3 +95,14 @@ export const CREW = {
 export const CRANK_SECONDS = 32; // How long a weapon goes on by itself
 export const CRANK_TIME = 0.9; // How long it takes to wind it up, or to repair a third
 export const GRAVITY = 22;
+export const MUSIC = {
+  volume: 0.5,
+  paused: 0.35,
+  reach: 30, // The dead who are awake this near are heard in the music
+  many: 12, // So many make it a battle
+  few: 5, // And with fewer than this it no longer is
+  linger: 4, // Seconds without anybody before it is calm again
+  wake: 0.5, // Seconds to fade
+  grow: 1.2,
+  calmDown: 3.5,
+};
