@@ -1,107 +1,122 @@
-// Plays the graveyard by itself, for finding faults and judging how hard it is. In the console of the dev server:
-// await import('/tools/bot.js'); await vigil('weapon')
-// Styles: 'all' uses the catapult, the bow and the sword, 'weapon' the catapult and the sword, 'both' the sword and the bow,
-// 'sword' and 'bow' only that, and 'camp' never leaves the catapult.
-window.vigil = async (style = 'weapon', limit = 600) => {
+// Plays the walk around the height by itself, for finding faults and judging how hard it is. In the console of the dev server:
+// await import('/tools/bot.js'); await walk('zigzag')
+// 'zigzag' fetches every crystal and uses the weapons, 'sword' fetches them with the sword only, and 'straight' just follows the trail.
+window.walk = async (style = 'zigzag', limit = 1500) => {
   const g = window.game;
+  const { TRAIL, along, pointOn } = await import('/src/layout.ts');
   g.loop(false);
   g.begin();
-  const { hero, horde, weapons, bow, held, pressed, mouse, view, vigil } = g;
-  const w = weapons.list[0];
-  const trail = [[-5, 57], [8, 45], [1, 33], [0, 24], [0, 14]];
+  const { hero, horde, weapons, bow, held, pressed, mouse, view, journey, nav } = g;
   const dt = 1 / 30;
-  let time = 0, step = 0, crewed = 0, shots = 0, most = 0, around = 0, aimWait = 0;
-  const log = [];
-  for (let i = 0; i < limit / dt && g.phase === 'play'; i++) {
+  const long = along(0, 0, TRAIL).long;
+  const toHere = g.createNav();
+  toHere.colliders.push(...nav.colliders);
+  const stops = [];
+  if (style !== 'straight') journey.crystals.forEach((c) => stops.push({ x: c.x, z: c.z, c, at: along(c.x, c.z, TRAIL).at }));
+  for (let at = 20; at < long; at += 20) stops.push({ ...pointOn(TRAIL, at), at });
+  stops.push({ x: -1, z: -8.5, at: long + 1 });
+  stops.sort((a, b) => a.at - b.at);
+  let time = 0, goal = null, since = 0, most = 0, around = 0, crewed = 0, aimWait = 0, hurt = 0, last = 100, shots = 0;
+  const skipped = [];
+  const falls = [];
+  const way = { x: 0, z: 0 };
+  for (let i = 0; i < limit / dt; i++) {
+    if (g.phase === 'won') break;
     time += dt;
     held.clear();
     mouse.down = false;
-    const up = horde.list.filter((s) => s.state !== 'spawn');
+    if (hero.hp < last) hurt += last - hero.hp;
+    if (hero.dead && last > 0) falls.push(`${Math.round(hero.pos.x)},${Math.round(hero.pos.z)}`);
+    last = hero.hp;
     const to = (s, p = hero.pos) => Math.hypot(s.x - p.x, s.z - p.z);
+    const up = horde.list.filter((s) => s.state !== 'spawn').sort((a, b) => to(a) - to(b));
     most = Math.max(most, horde.list.length);
     around = Math.max(around, up.filter((s) => to(s) < 5).length);
-    if (log.length < vigil.stroke) log.push(`${vigil.stroke}: ${Math.round(time)}s lykta ${Math.round(vigil.flame)} hp ${Math.round(hero.hp)}`);
-    const atFlame = up.filter((s) => to(s, { x: 0, z: 0 }) < 6).sort((a, b) => to(a) - to(b));
-    const useBow = (wants) => {
-      if (hero.hasBow !== wants) pressed.add('KeyQ');
-      return hero.hasBow === wants;
-    };
-    // Mages first, then the closest to the flame
-    const far = up.filter((s) => to(s) > 5 && to(s) < 34).sort((a, b) => (b.kind === 'mage') - (a.kind === 'mage') || Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
-    const mages = far.filter((s) => s.kind === 'mage' && Math.hypot(s.x, s.z) < 24);
-    const shoot = (s) => {
-      if (!useBow(true) || (!bow.arrows && !bow.isDrawing)) return;
-      const flight = to(s) / 48;
-      const x = s.x + s.vx * flight, z = s.z + s.vz * flight, y = s.y + 1.1 * s.scale;
-      view.yaw = Math.atan2(x - view.pos.x, z - view.pos.z);
-      view.pitch = Math.atan2(y - view.pos.y, Math.hypot(x - view.pos.x, z - view.pos.z));
-      const line = view.look.clone().sub(view.pos).normalize();
-      const isOn = bow.target(view.pos, line, view.pos.distanceTo(hero.pos), line.clone());
-      const before = bow.arrows;
-      mouse.down = !(bow.draw >= 1 && isOn);
-      if (!mouse.down && before) shots++;
-    };
-    const go = (x, z) => {
-      view.yaw = Math.atan2(x - hero.pos.x, z - hero.pos.z);
-      held.add('KeyW');
-    };
-    if (vigil.phase === 'walk') {
-      const [x, z] = trail[step];
-      if (Math.hypot(x - hero.pos.x, z - hero.pos.z) < 1.5 && step < trail.length - 1) step++;
-      go(x, z);
-    } else if (vigil.phase === 'open' && w.manned) pressed.add('KeyE');
-    else if (vigil.phase === 'open') go(hero.pos.z > 4 && Math.abs(hero.pos.x) < 4 ? 5 : hero.pos.z > -6 ? 4 : 0, hero.pos.z > -6 ? hero.pos.z - 4 : hero.pos.z > -19 && Math.abs(hero.pos.x) > 1 ? -19 : -34);
-    else if (w.manned) {
+    while (stops.length && ((stops[0].c && stops[0].c.taken) || (!stops[0].c && to(stops[0]) < 3))) stops.shift(), (goal = null);
+    if (stops.length && goal !== stops[0]) {
+      goal = stops[0];
+      since = 0;
+      toHere.search(goal.x, goal.z);
+    }
+    since += dt;
+    if (goal && since > 60) {
+      skipped.push(`${goal.c ? '◆' : ''}${Math.round(goal.x)},${Math.round(goal.z)} från ${Math.round(hero.pos.x)},${Math.round(hero.pos.z)}`);
+      if (stops.length > 1) stops.shift();
+      goal = null;
+      continue;
+    }
+    const w = weapons.list.find((k) => k.manned);
+    const near = weapons.nearest(hero.pos.x, hero.pos.y, hero.pos.z, 7);
+    const crowd = up.filter((s) => to(s) < 32);
+    // Many at once: to the weapon, if there is one that works not too far away
+    const help = style === 'zigzag' && !w && horde.list.length > 9 && weapons.list.find((k) => to(k) < 28 && k.hp > 90 && k.ammo > 3);
+    if (style === 'straight' && up.length < 100) {
+      // Runs past them, and swings when they are in the way
+      if (up[0] && to(up[0]) < 2.6) mouse.down = true;
+      if (journey.guards > 0 && up[0]) goal = { x: up[0].x, z: up[0].z }, toHere.search(goal.x, goal.z);
+    }
+    if (w) {
       crewed += dt;
-      const targets = up.filter((s) => to(s, w) > 11 && to(s, w) < 45);
-      // The thickest crowd, a bit ahead of where it is, aimed about as fast as a hand
+      const targets = crowd.filter((s) => to(s, w) > (w.kind === 'gatling' ? 1 : 10));
       let best = null, score = -1;
       for (const s of targets) {
-        const n = targets.filter((o) => to(o, s) < 5).length - to(s, w) * 0.03;
-        if (n > score) (score = n), (best = s);
+        const n = targets.filter((o) => to(o, s) < 5).length - to(s, w) * (w.kind === 'gatling' ? 0.4 : 0.03);
+        if (n > score || !best) (score = n), (best = s);
       }
       if (best) {
-        const flight = Math.sqrt(to(best, w)) * 0.3;
+        const flight = w.kind === 'gatling' ? 0 : Math.sqrt(to(best, w)) * 0.3;
         const x = best.x + best.vx * flight, z = best.z + best.vz * flight;
         const d = Math.hypot(x - w.x, z - w.z);
-        const want = Math.atan2(x - w.x, z - w.z) - w.yaw;
-        const off = Math.atan2(Math.sin(want), Math.cos(want));
+        const off = Math.atan2(Math.sin(Math.atan2(x - w.x, z - w.z) - w.yaw), Math.cos(Math.atan2(x - w.x, z - w.z) - w.yaw));
         mouse.x = -Math.max(-0.07, Math.min(0.07, off)) / 0.0016;
         aimWait += dt;
-        mouse.down = aimWait > 0.35 && !(w.charge > 0 && w.range > d - 1 && Math.abs(off) < 0.12);
+        mouse.down = w.kind === 'gatling' ? Math.abs(off) < 0.15 : aimWait > 0.35 && !(w.charge > 0 && w.range > d - 1 && Math.abs(off) < 0.12);
         if (!mouse.down && w.charge > 0) aimWait = 0;
       }
-      if ((style === 'weapon' && atFlame.length > 1) || (style === 'all' && (atFlame.length > 1 || (mages.length && bow.arrows > 3))) || (style !== 'camp' && !best && up.some((s) => to(s) < 12)) || w.hp < 30) pressed.add('KeyE');
-    } else {
-      const near = up.filter((o) => to(o) < 6).sort((a, b) => to(a) - to(b));
-      const foes = style === 'sword' || style === 'both' ? [...up].sort((a, b) => to(a, { x: 0, z: 0 }) + to(a) * 0.5 - to(b, { x: 0, z: 0 }) - to(b) * 0.5) : atFlame.length ? atFlame : near;
-      const s = foes[0];
-      const isClose = up.some((o) => to(o) < 4.5);
-      const aimed = style === 'bow' ? far[0] : style === 'both' ? (atFlame.length < 2 && far[0]) : style === 'all' && atFlame.length < 2 && mages[0];
-      if (aimed && !(isClose && style !== 'bow') && (bow.arrows > 0 || bow.isDrawing || style === 'bow')) {
-        shoot(aimed);
-        if (isClose) held.add('KeyS');
-      } else if (style === 'bow') {
-        if (isClose) held.add('KeyS'), held.add('KeyA');
-      } else if (hero.hasBow) useBow(false);
-      else if (s && (style !== 'camp' || w.hp < 30)) {
-        go(s.x, s.z);
-        if (to(s) < 3) {
-          mouse.down = true;
-          held.clear();
+      const isBeset = up.filter((s) => to(s, w) < 3.5).length > 5 && w.kind !== 'gatling';
+      if (!best || isBeset || w.hp < 30 || w.ammo < 1 || w.jammed) pressed.add('KeyE');
+    } else if (help && help === near) pressed.add('KeyE');
+    else if (help) {
+      if (goal !== help) toHere.search(help.x + 3, help.z), (goal = help);
+      if (toHere.direction(hero.pos.x, hero.pos.z, way)) (view.yaw = Math.atan2(way.x, way.z)), held.add('KeyW');
+      else (view.yaw = Math.atan2(help.x - hero.pos.x, help.z - hero.pos.z)), held.add('KeyW');
+    }
+    else {
+      const foe = up[0];
+      const isClose = foe && to(foe) < 5;
+      const mark = up.find((s) => s.kind === 'mage' && to(s) < 24);
+      const go = (x, z) => {
+        view.yaw = Math.atan2(x - hero.pos.x, z - hero.pos.z);
+        held.add('KeyW');
+      };
+      if (style === 'zigzag' && mark && !isClose && (bow.arrows || bow.isDrawing)) {
+        if (!hero.hasBow) pressed.add('KeyQ');
+        else {
+          view.yaw = Math.atan2(mark.x - view.pos.x, mark.z - view.pos.z);
+          view.pitch = Math.atan2(mark.y + 1.1 - view.pos.y, Math.hypot(mark.x - view.pos.x, mark.z - view.pos.z));
+          mouse.down = bow.draw < 1;
+          if (!mouse.down) shots++;
         }
-        if (up.filter((o) => to(o) < 2.6).length > 3 && hero.dodgeWait <= 0) (view.yaw += Math.PI), held.add('KeyW'), pressed.add('ShiftLeft');
-      } else if (style !== 'sword' && style !== 'both') {
-        if (to(w) < 5) {
-          if (w.hp < 170 && !up.length) held.add('KeyR');
-          else if (vigil.phase === 'fight' && w.hp > 40) pressed.add('KeyE');
-        } else go(w.x + 1, w.z + 2.5);
+      } else if (style !== 'straight' && foe && to(foe) < 13) {
+        if (hero.hasBow) pressed.add('KeyQ');
+        go(foe.x, foe.z);
+        view.pitch = 0;
+        if (to(foe) < 3) mouse.down = true;
+        if (to(foe) < 1.8) held.clear();
+        if ((up.filter((o) => to(o) < 2.6).length > 3 || (hero.hp < 35 && isClose)) && hero.dodgeWait <= 0) (view.yaw += Math.PI), held.add('KeyW'), pressed.add('ShiftLeft');
+      } else if (style !== 'straight' && hero.hp < 50 && !up.length) {
+        // Catches its breath
+        since -= dt;
+      } else if (goal) {
+        if (to(goal) > 2.5 && toHere.direction(hero.pos.x, hero.pos.z, way)) go(hero.pos.x + way.x, hero.pos.z + way.z);
+        else go(goal.x, goal.z);
+        if (goal.c && goal.c.y > hero.pos.y + 2.5 && to(goal) < 7) (i % 30 ? held.add('Space') : pressed.add('Space')), held.add('Space');
       }
     }
     g.step(dt);
-    if (i % 300 === 0) await new Promise((r) => setTimeout(r));
+    if (i % 200 === 0) await new Promise((r) => setTimeout(r));
   }
   held.clear();
   mouse.down = false;
-  return `${style}: ${g.phase} ${Math.round(time)}s, slag ${vigil.stroke}, lykta ${Math.round(vigil.flame)}, hp ${Math.round(hero.hp)}, ${horde.stats.killed}x, flest ${most}, runt hjälten ${around}, vid vapnet ${Math.round(crewed)}s, pilar ${shots} | ${log.join(' | ')}`;
+  return `${style}: ${g.phase} ${Math.floor(time / 60)} min ${Math.round(time % 60)} s, ◆ ${journey.points}/${journey.total}, nivå ${journey.level}, föll ${journey.deaths} (${falls.join(' ')}), skada ${Math.round(hurt)}, ${horde.stats.killed}x, flest ${most}, runt hjälten ${around}, vapen ${Math.round(crewed)}s, pilar ${shots}, hoppade över [${skipped.join('; ')}]`;
 };

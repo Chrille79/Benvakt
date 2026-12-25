@@ -52,27 +52,24 @@ export const SKELETONS: Record<SkeletonKind, { hp: number; speed: number; run: b
 export const HORDE = {
   max: 260,
 };
-/** The flame in the graveyard, and those who come to put it out. */
-export const VIGIL = {
-  flame: 340, // What it stands
-  guard: 0.25, // Seconds between the blows it takes
-  mend: 70, // Comes back between two strokes of the bell
-  before: 7, // Seconds from the gate closing to the first stroke
-  rest: 9, // From the last one falling to the next stroke
-  hunters: 0.25, // This many go for the hero instead
-  aim: 15, // From here the mages throw at the flame
-  bolt: 8, // What it costs each time
-  notice: 3.2, // Any of them turns on the hero this close
+/** Those who sleep around the crystals, and wake when somebody comes for them. */
+export const DENS = {
+  apart: 11.5, // Metres along the trail between two crystals
+  first: 2, // How many at the first one
+  more: 6, // And so many more at the last
+  leash: 40, // Further away than this they give up
+  // One big crystal by every weapon
+  big: [
+    { say: 'Gravarna öppnar sig. Ta katapulten!', count: 28, warriors: 2, mages: 0, at: [-55, -9] as [number, number] },
+    { say: 'Kryptan vaknar. Haubitsen står laddad!', count: 32, warriors: 5, mages: 1, at: [1, -59.5] as [number, number] },
+    { say: 'Hela byn är full av dem. Till kulsprutan!', count: 42, warriors: 6, mages: 2, at: [52, -14] as [number, number] },
+    { say: 'De kommer ur fältet. Ta katapulten!', count: 36, warriors: 7, mages: 2, at: [26, 45] as [number, number] },
+  ],
 };
-/** Every stroke of the bell: who comes, and from where. */
-export type Side = 'west' | 'east' | 'north' | 'graves';
-export const STROKES: { say: string; groups: { from: Side; kind: SkeletonKind; count: number; after: number }[] }[] = [
-  { say: 'Klockan slår ett. Gravarna öppnar sig …', groups: [{ from: 'graves', kind: 'minion', count: 9, after: 0 }] },
-  { say: 'Klockan slår två. De kommer från väster!', groups: [{ from: 'west', kind: 'minion', count: 16, after: 0 }] },
-  { say: 'Klockan slår tre. Något springer i öster, och magiker i väster!', groups: [{ from: 'east', kind: 'rogue', count: 9, after: 0 }, { from: 'graves', kind: 'minion', count: 9, after: 5 }, { from: 'west', kind: 'mage', count: 2, after: 3 }] },
-  { say: 'Klockan slår fyra. De slår upp norra grinden!', groups: [{ from: 'north', kind: 'minion', count: 20, after: 0 }, { from: 'north', kind: 'warrior', count: 4, after: 6 }, { from: 'east', kind: 'mage', count: 2, after: 9 }] },
-  { say: 'Klockan slår fem. De kommer från alla håll!', groups: [{ from: 'west', kind: 'minion', count: 14, after: 0 }, { from: 'east', kind: 'minion', count: 14, after: 4 }, { from: 'graves', kind: 'warrior', count: 4, after: 9 }, { from: 'north', kind: 'rogue', count: 8, after: 14 }, { from: 'east', kind: 'mage', count: 2, after: 6 }] },
-];
+/** What the crystals give, in turn. */
+export const STRONGER = { every: 5, gifts: ['arrows', 'life', 'sword'] as const, arrows: 4, life: 20, sword: 0.5 };
+/** From here a mage stops and throws at the hero. */
+export const CAST_FROM = 13;
 /** Mages throw these at whoever has climbed out of reach. */
 export const BOLT = { speed: 12, damage: 9, reach: 24, follow: 0.9, wait: 2.4, patience: 3 };
 /** Pushed over the edge of a cliff they break. */

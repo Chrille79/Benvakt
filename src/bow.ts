@@ -4,7 +4,7 @@ import { loadGltf, loadModel, moonRim } from './assets';
 import type { Audio } from './audio';
 import type { Fx } from './fx';
 import type { Horde, Skeleton } from './horde';
-import { FLAME, heightAt } from './layout';
+import { heightAt } from './layout';
 import type { Nav } from './nav';
 import { BOW } from './tuning';
 import { lerp, rand, smoothstep } from './util';
@@ -55,13 +55,14 @@ export async function createBow(scene: THREE.Scene, nav: Nav, horde: Horde, fx: 
   const bow = {
     group, list,
     arrows: BOW.arrows,
+    max: BOW.arrows, // Grows with the crystals
     draw: 0, // 0 to 1
     isDrawing: false,
     timer: 0,
     after: 0, // Time left of the follow-through
     reset() {
       list.length = 0;
-      bow.arrows = BOW.arrows;
+      bow.arrows = bow.max;
       bow.draw = wait = bow.timer = bow.after = 0;
       bow.isDrawing = false;
     },
@@ -133,7 +134,7 @@ export async function createBow(scene: THREE.Scene, nav: Nav, horde: Horde, fx: 
         bow.timer += dt;
         if (bow.timer > BOW.every) {
           bow.timer = 0;
-          bow.arrows = Math.min(BOW.arrows, bow.arrows + 1);
+          bow.arrows = Math.min(bow.max, bow.arrows + 1);
         }
       }
       for (let i = list.length - 1; i >= 0; i--) {
@@ -157,7 +158,7 @@ export async function createBow(scene: THREE.Scene, nav: Nav, horde: Horde, fx: 
             break fly;
           }
           const p = { x: a.pos.x, z: a.pos.z };
-          if (Math.hypot(p.x - FLAME.x, p.z - FLAME.z) > 1.6 && a.age > 0.03) nav.collide(p, 0.03, a.pos.y + 0.3);
+          if (a.age > 0.03) nav.collide(p, 0.03, a.pos.y + 0.3);
           const isGround = a.pos.y < heightAt(a.pos.x, a.pos.z) + 0.05;
           if (isGround || p.x !== a.pos.x || p.z !== a.pos.z) {
             a.stuck = true;

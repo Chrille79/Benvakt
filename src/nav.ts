@@ -71,16 +71,7 @@ export function createNav(): Nav {
   };
 
   let dirty = true;
-  let twin: { changed: () => void } | null = null;
   return {
-    /** Another search on the same map, for the way to something else than the hero. */
-    share() {
-      const other = createNav();
-      other.follow(colliders);
-      twin = other;
-      return other;
-    },
-    follow: (list: Collider[]) => void (colliders.push(...list), (dirty = true)),
     colliders,
     roofs: [] as Roof[],
     add(x: number, z: number, r: number, top?: number): Collider {
@@ -95,10 +86,7 @@ export function createNav(): Nav {
       dirty = true;
       return c;
     },
-    changed: () => {
-      dirty = true;
-      twin?.changed();
-    },
+    changed: () => void (dirty = true),
     /** Push something round out of whatever it stands in. */
     collide(p: { x: number; z: number }, radius: number, y = -Infinity) {
       for (let bx = -1; bx <= 1; bx += 2)
@@ -213,8 +201,6 @@ export function createNav(): Nav {
 export interface Nav {
   colliders: Collider[];
   roofs: Roof[];
-  share(): Nav;
-  follow(list: Collider[]): void;
   add(x: number, z: number, r: number, top?: number): Collider;
   changed(): void;
   collide(p: { x: number; z: number }, radius: number, y?: number): void;

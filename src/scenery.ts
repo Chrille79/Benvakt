@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { color, float, mix, mx_noise_float, positionWorld, smoothstep as sstep, attribute, normalWorld } from 'three/tsl';
 import { loadModel, moonRim, type Model } from './assets';
-import { CHURCH, CRYPT, FLAME, heightAt, MOON_DIR, pathDistance, TRAIL, TRAIL_WIDTH, trailDistance, WEAPON_SPOTS, WORLD_RADIUS, YARD } from './layout';
+import { along, CHURCH, CRYPT, EDGE, edgeDistance, heightAt, inYard, isInner, MOON_DIR, pathDistance, pointOn, START, TRAIL, VILLAGE, WEAPON_SPOTS, WORLD_RADIUS, YARD } from './layout';
 import type { Collider, Nav } from './nav';
 import { seeded } from './util';
 
@@ -49,10 +49,8 @@ const SPECS: Record<string, Spec> = {
   coffin: { file: g('coffin'), r: 1.1, rubble: 'wood', toughness: 3 },
   bench: { file: g('bench'), r: 0.6, rubble: 'wood', toughness: 2 },
   lantern: { file: g('post_lantern'), r: 0.3 },
-  flame: { file: g('lantern_standing'), r: 0.3 },
   jack: { file: g('pumpkin_orange_jackolantern'), r: 0.6 },
   pumpkin: { file: g('pumpkin_orange'), r: 0.4, rubble: 'wood', toughness: 1 },
-  gate: { file: g('fence_gate') },
   path_A: { file: g('path_A'), shadow: false },
   path_B: { file: g('path_B'), shadow: false },
   path_C: { file: g('path_C'), shadow: false },
@@ -73,6 +71,13 @@ const SPECS: Record<string, Spec> = {
   grass_B: { file: f('Grass_1_C_Singlesided'), shadow: false },
   rock: { file: f('Rock_3_N'), r: 0.9 },
   rock_B: { file: f('Rock_3_G'), r: 0.7 },
+  // The same kind of stones, but big: the edge of the height is stacked of them
+  cliff_M: { file: f('Rock_3_M') },
+  cliff_N: { file: f('Rock_3_N') },
+  cliff_O: { file: f('Rock_3_O') },
+  cliff_P: { file: f('Rock_3_P') },
+  cliff_Q: { file: f('Rock_3_Q') },
+  cliff_R: { file: f('Rock_3_R') },
   church: { file: 'medieval/building_church_blue.gltf' },
   home_A: { file: 'medieval/building_home_A_blue.gltf' },
   home_B: { file: 'medieval/building_home_B_blue.gltf' },
@@ -132,7 +137,7 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   const spin = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   const taken: { x: number; z: number; r: number }[] = [
-    { x: 0, z: 0, r: 4 },
+    { x: START.x, z: START.z, r: 5 },
     ...WEAPON_SPOTS.map((w) => ({ x: w.x, z: w.z, r: 4 })),
   ];
   const isFree = (x: number, z: number, r: number) => !taken.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + r);
@@ -143,9 +148,9 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
     if (!g.boundingBox) g.computeBoundingBox();
     return y + g.boundingBox!.max.y * scale;
   };
-  const place = (model: string, x: number, z: number, rot = 0, scale = 1, sink = 0, tilt = 0): Prop => {
+  const place = (model: string, x: number, z: number, rot = 0, scale = 1, sink = 0, tilt = 0, floor = heightAt(x, z)): Prop => {
     const spec = SPECS[model];
-    const y = heightAt(x, z) - sink;
+    const y = floor - sink;
     spin.setFromEuler(new THREE.Euler(tilt, rot, tilt * 0.6, 'YXZ'));
     const list = (placed[model] ??= []);
     list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), spin, new THREE.Vector3().setScalar(scale)));
@@ -182,31 +187,69 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   const lantern = (x: number, z: number, rot: number, hue = 0xff9a3c) => {
     place('lantern', x, z, rot);
     taken.push({ x, z, r: 1 });
-    lamps.push({ x: x + Math.sin(rot), y: heightAt(x, z) + 2.35, z: z + Math.cos(rot), color: hue, power: 1 });
+    const lamp: Lamp = { x: x + Math.sin(rot), y: heightAt(x, z) + 2.35, z: z + Math.cos(rot), color: hue, power: 1 };
+    lamps.push(lamp);
+    return lamp;
   };
+
+  // The edge of the height, stacked of stones
+  const cliff = ['cliff_M', 'cliff_N', 'cliff_O', 'cliff_P', 'cliff_Q', 'cliff_R'];
+  const edgeLong = along(0, 0, EDGE).long;
+  for (let d = 0; d < edgeLong; d += 2.5) {
+    const p = pointOn(EDGE, d);
+    // Inwards is to the right of the way it goes
+    const inX = -p.dz;
+    const inZ = p.dx;
+    const foot = heightAt(p.x - inX * 1.5, p.z - inZ * 1.5);
+    const top = Math.max(heightAt(p.x + inX * 4, p.z + inZ * 4), foot + 3.4);
+    // It gets lower where it ends, so that one sees that there is a way in
+    const end = Math.min(1, (edgeLong - d) / 12);
+    const rows = Math.max(1, Math.round((top - foot) / 2.7));
+    for (let k = 0; k < rows; k++) {
+      const part = rows > 1 ? k / (rows - 1) : 0;
+      const o = -0.9 + part * 2 + random(-0.5, 0.5);
+      const slide = random(-0.7, 0.7) + (k % 2 ? 1.25 : 0);
+      const x = p.x + inX * o + p.dx * slide;
+      const z = p.z + inZ * o + p.dz * slide;
+      place(cliff[Math.floor(random(0, 6))], x, z, random(0, 6.28), random(1.15, 1.55) * (0.55 + 0.45 * end), 0, random(-0.2, 0.2), foot + 1.1 + (top - foot - 1.6) * part * end);
+    }
+    // Loose ones that have fallen down
+    if (random() < 0.45) {
+      const o = random(3.4, 5.5);
+      const x = p.x - inX * o;
+      const z = p.z - inZ * o;
+      if (pathDistance(x, z) > 4 && Math.hypot(x, z) < WORLD_RADIUS) {
+        place(random() < 0.5 ? 'rock' : 'rock_B', x, z, random(0, 6), random(0.4, 0.95), 0.1);
+        taken.push({ x, z, r: 1 });
+      }
+    }
+  }
+  for (let d = 0; d < edgeLong; d += 1.3) {
+    const p = pointOn(EDGE, d);
+    nav.add(p.x, p.z, Math.min(2.5, 1 + (edgeLong - d) * 0.3));
+  }
 
   // The fence, with a gate on every side
   for (let side = 0; side < 4; side++) {
     const rot = (side * Math.PI) / 2;
-    const to = (along: number, out: number) => ({ x: Math.cos(rot) * along + Math.sin(rot) * out, z: -Math.sin(rot) * along + Math.cos(rot) * out });
-    for (let i = -6; i < 6; i++) {
-      const along = i * 4 + 2;
-      const p = to(along, YARD);
-      if (Math.abs(along) < 3) continue;
+    const to = (at: number, out: number) => ({ x: YARD.x + Math.cos(rot) * at + Math.sin(rot) * out, z: YARD.z - Math.sin(rot) * at + Math.cos(rot) * out });
+    for (let i = -4; i < 4; i++) {
+      const p = to(i * 4 + 2, YARD.half);
+      if (i === -1 || i === 0) continue;
       const isBroken = random() < 0.22;
       const piece = place(isBroken ? 'fence_broken' : 'fence', p.x, p.z, rot, 1, 0.05);
       wall(piece, p.x, p.z, rot, 4, 0.4);
     }
-    const corner = to(YARD, YARD);
+    const corner = to(YARD.half, YARD.half);
     place('pillar', corner.x, corner.z, rot);
-    const gate = to(0, YARD);
+    const gate = to(0, YARD.half);
     place('arch', gate.x, gate.z, rot, 1.35);
     for (const s of [-1, 1]) {
-      const foot = to(s * 2.45, YARD);
+      const foot = to(s * 2.45, YARD.half);
       nav.add(foot.x, foot.z, 0.6);
-      wall(null, to(s * 3.4, YARD).x, to(s * 3.4, YARD).z, rot, 1.2, 0.4);
-      const light = to(s * 3.4, YARD - 2);
-      if (s > 0) lantern(light.x, light.z, rot + Math.PI / 2);
+      wall(null, to(s * 3.4, YARD.half).x, to(s * 3.4, YARD.half).z, rot, 1.2, 0.4);
+      const light = to(s * 3.4, YARD.half - 2);
+      if (s > 0 && side % 2) lantern(light.x, light.z, rot + Math.PI / 2);
     }
     taken.push({ ...gate, r: 3 });
   }
@@ -227,32 +270,31 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   nav.roofs.push(roof);
   const eave = Math.min(...roof.heights.filter((h) => h > 3));
   box(crypt.x, crypt.z, 0, 6, 8, eave);
-  lamps.push({ x: crypt.x, y: 2.4, z: crypt.z + 5.4, color: 0x59ff9c, power: 1.1 });
+  lamps.push({ x: crypt.x, y: heightAt(crypt.x, crypt.z) + 2.4, z: crypt.z + 5.4, color: 0x59ff9c, power: 1.1 });
   place('church', CHURCH.x, CHURCH.z, CHURCH.rot, 12);
   box(CHURCH.x, CHURCH.z, CHURCH.rot, 11, 13);
   lamps.push({ x: CHURCH.x + Math.sin(CHURCH.rot) * 9, y: heightAt(CHURCH.x, CHURCH.z) + 3, z: CHURCH.z + Math.cos(CHURCH.rot) * 9, color: 0xffa148, power: 1.7 });
   for (const [model, x, z, rot] of [
-    ['home_A', 46, -10, -1.2], ['home_B', 54, 11, -2], ['ruin', 40, 17, 0.7], ['home_A', 60, -5, -1.7], ['ruin', 61, -21, 2],
+    ['home_A', 42, -17, 1.3], ['home_B', 63, -8, -1.7], ['ruin', 41, -4, 0.7], ['home_A', 62, -24, -2.3], ['ruin', 63, 8, 2], ['home_B', 38, -30, 0.6],
   ] as const) {
-    place(model, x, z, rot, 8, 0.15);
+    place(model, x, z, rot, 8, 0.25);
     box(x, z, rot, 6, 6);
   }
-  lantern(33, -2.8, 0);
-  lantern(47, 2.8, Math.PI);
-  lantern(-30, -1, 0);
-  lantern(-15, -39, 0.8);
-  const TRAIL_LIGHT = 0xffc47a; // Paler, so that what is green stays green
-  // Few and far between on the trail: one always sees the next one, but not what is in between
-  lantern(5, 60, -Math.PI / 2, TRAIL_LIGHT);
-  lantern(4, 44, Math.PI / 2, TRAIL_LIGHT);
-  lantern(4.4, 30, -Math.PI / 2, TRAIL_LIGHT);
+  // Lanterns along the trail. They burn low until somebody comes by
+  const TRAIL_LIGHT = 0xffc47a; // Pale, so that what is green stays green
+  const posts = [24, 84, 146, 196, 254, 303, 338].map((d) => {
+    const p = pointOn(TRAIL, d);
+    const x = p.x + p.dz * 3.1;
+    const z = p.z - p.dx * 3.1;
+    return { x, z, isLit: false, lamp: lantern(x, z, Math.atan2(-p.dz, p.dx), TRAIL_LIGHT) };
+  });
 
   // Graves in rows, never quite straight
   const graves: { x: number; z: number }[] = [];
-  for (let gx = -20; gx <= 20; gx += 5)
-    for (let gz = -19; gz <= 20; gz += 5.6) {
-      const x = gx + random(-0.5, 0.5);
-      const z = gz + random(-0.4, 0.4);
+  for (let gx = -12.5; gx <= 13; gx += 5)
+    for (let gz = -12; gz <= 12; gz += 5.6) {
+      const x = YARD.x + gx + random(-0.5, 0.5);
+      const z = YARD.z + gz + random(-0.4, 0.4);
       if (pathDistance(x, z) < 3 || !isFree(x, z, 1.4) || random() < 0.1) continue;
       const kind = random();
       const model = kind < 0.26 ? 'grave_A' : kind < 0.5 ? 'grave_B' : kind < 0.62 ? 'grave_broken' : kind < 0.82 ? 'gravestone' : kind < 0.91 ? 'marker_A' : 'marker_B';
@@ -274,65 +316,55 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
       i++;
     }
   };
-  const isOutside = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) > YARD + 2.5;
-  const isInside = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) < YARD - 1.5;
-  const clearings = (x: number, z: number) => Math.sin(x * 0.11 + 2) * Math.cos(z * 0.13 - 1);
-  const offRoad = (x: number, z: number, d = 3.6) => pathDistance(x, z) > d;
-  const nearChurch = (x: number, z: number) => Math.hypot(x - CHURCH.x, z - CHURCH.z) < 21;
-
-  // Tall grass along the edges of the trail
-  for (let i = 1; i < TRAIL.length; i++) {
-    const [ax, az] = TRAIL[i - 1];
-    const [bx, bz] = TRAIL[i];
-    const long = Math.hypot(bx - ax, bz - az);
-    for (let d = 0; d < long; d += 0.16) {
-      const o = (random() < 0.5 ? -1 : 1) * random(2.7, 8);
-      const x = ax + ((bx - ax) * d - (bz - az) * o) / long;
-      const z = az + ((bz - az) * d + (bx - ax) * o) / long;
-      if (isOutside(x, z) && trailDistance(x, z) > 2.6) place(random() < 0.5 ? 'grass' : 'grass_B', x, z, random(0, 6), random(0.8, 1.4), 0.02);
+  // The last ones, on both sides of the slope up to the church
+  for (let gz = 24; gz > -6; gz -= 5)
+    for (const gx of [-12, -7, 6, 11, 16]) {
+      const x = CHURCH.x + gx + random(-0.8, 0.8);
+      const z = gz + random(-0.8, 0.8);
+      if (edgeDistance(x, z) < 5 || !isFree(x, z, 1.2) || random() < 0.25) continue;
+      place(random() < 0.4 ? 'grave_A' : random() < 0.6 ? 'gravestone' : 'marker_A', x, z, random(-0.2, 0.2), 1, 0.1, random(-0.08, 0.08));
+      taken.push({ x, z, r: 1.2 });
     }
-  }
 
-  // The woods close in on the trail
-  for (let i = 1; i < TRAIL.length - 1; i++) {
-    const [ax, az] = TRAIL[i - 1];
-    const [bx, bz] = TRAIL[i];
-    const long = Math.hypot(bx - ax, bz - az);
-    for (let d = 0; d < long; d += 1.9)
-      for (const side of [-1, 1])
-        for (const out of [TRAIL_WIDTH + 0.9, TRAIL_WIDTH + 3.4]) {
-          const k = d / long;
-          const o = side * (out + random(-0.3, 1));
-          const x = ax + (bx - ax) * k - ((bz - az) / long) * o;
-          const z = az + (bz - az) * k + ((bx - ax) / long) * o;
-          if (trailDistance(x, z) < TRAIL_WIDTH + 0.5 || !isOutside(x, z) || !isFree(x, z, 0.7)) continue;
-          // Smaller ones closest, so that the moon gets in, and thick ones behind
-          const kinds = out < TRAIL_WIDTH + 2 ? ['pine_S', 'oak_S', 'pine_M', 'bare_M', 'pine_S'] : ['pine_L', 'pine_M', 'pine_L', 'oak', 'oak'];
-          place(kinds[Math.floor(random(0, 5))], x, z, random(0, 6.28), random(1.1, 1.6), 0.05);
-          taken.push({ x, z, r: 0.9 });
-          if (random() < 0.5) place('bush', x + random(-1, 1), z + random(-1, 1), random(0, 6), random(0.8, 1.5), 0.05);
-        }
-  }
+  const offRoad = (x: number, z: number, d = 3.6) => pathDistance(x, z) > d;
+  const inVillage = (x: number, z: number, room = 0) => Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < VILLAGE.r + room;
+  /** Woods: not in the way of the church as one first sees it, and not in the graveyard, the village or on top of the cliff. */
+  const view = Math.hypot(CHURCH.x - START.x, CHURCH.z - START.z);
+  const inSight = (x: number, z: number) => {
+    const t = ((x - START.x) * (CHURCH.x - START.x) + (z - START.z) * (CHURCH.z - START.z)) / view;
+    const off = Math.abs((x - START.x) * (CHURCH.z - START.z) - (z - START.z) * (CHURCH.x - START.x)) / view;
+    return t > -8 && t < 60 && off < 3 + t * 0.05;
+  };
+  const inWoods = (x: number, z: number) => !inYard(x, z, 2.5) && !inVillage(x, z) && !(z < 40 && isInner(x, z)) && edgeDistance(x, z) > 4.6;
+  // Glades here and there, where one sees further
+  const isGlade = (x: number, z: number) => Math.sin(x * 0.13 + 2) * Math.cos(z * 0.12 - 1) > 0.45;
 
-  scatter(['dead_L', 'dead_M'], 9, 5, 32, 1.6, [1, 1.35], (x, z) => isInside(x, z) && offRoad(x, z, 2.5));
-  scatter(['shrine', 'coffin', 'bench', 'jack', 'pumpkin'], 20, 5, 32, 1.2, [0.95, 1.05], (x, z) => isInside(x, z) && offRoad(x, z, 2.2));
-  scatter(['oak', 'oak_S', 'pine_M', 'pine_L', 'pine_L', 'oak', 'pine_M', 'autumn_M'], 330, 26, WORLD_RADIUS, 1.3, [1, 1.6], (x, z, d) =>
-    isOutside(x, z) && offRoad(x, z) && !nearChurch(x, z) && clearings(x, z) < (d - 30) / 60);
-  scatter(['bare_M', 'dead_L', 'dead_M', 'bare_L', 'pine_S'], 60, 26, WORLD_RADIUS, 1.1, [1, 1.5], (x, z) => isOutside(x, z) && offRoad(x, z) && !nearChurch(x, z));
-  scatter(['gravestone', 'marker_A', 'grave_broken'], 16, 30, 72, 1.2, [0.9, 1.1], (x, z) => isOutside(x, z) && offRoad(x, z, 4.2));
-  scatter(['rock', 'rock_B'], 26, 26, WORLD_RADIUS, 1.4, [0.8, 1.7], (x, z) => isOutside(x, z) && offRoad(x, z));
+  scatter(['dead_L', 'dead_M'], 5, 0, WORLD_RADIUS, 1.6, [1, 1.35], (x, z) => inYard(x, z, -2) && offRoad(x, z, 2.5));
+  scatter(['shrine', 'coffin', 'bench', 'jack', 'pumpkin'], 12, 0, WORLD_RADIUS, 1.2, [0.95, 1.05], (x, z) => inYard(x, z, -2) && offRoad(x, z, 2.2));
+  scatter(['jack', 'pumpkin', 'pumpkin', 'pumpkin'], 34, 0, WORLD_RADIUS, 0.9, [0.9, 1.5], (x, z) => Math.hypot(x - 27, z - 47) < 15 && offRoad(x, z, 2.4) && edgeDistance(x, z) > 5);
+  scatter(['bench', 'pumpkin', 'jack', 'dead_M'], 14, 0, WORLD_RADIUS, 1.2, [0.9, 1.1], (x, z) => inVillage(x, z, -2) && offRoad(x, z, 2.4));
+  scatter(['oak', 'oak_S', 'pine_M', 'pine_L', 'pine_L', 'oak', 'pine_M', 'pine_S'], 430, 0, WORLD_RADIUS, 1.35, [1, 1.6], (x, z) =>
+    inWoods(x, z) && offRoad(x, z, 4) && !isGlade(x, z) && !inSight(x, z) && Math.hypot(x - 27, z - 47) > 14);
+  scatter(['bare_M', 'dead_L', 'dead_M', 'bare_L', 'pine_S'], 45, 0, WORLD_RADIUS, 1.1, [1, 1.5], (x, z) => inWoods(x, z) && offRoad(x, z, 4) && !inSight(x, z));
+  // A few on the height, but not in front of the church
+  scatter(['pine_M', 'pine_S', 'dead_L', 'oak_S'], 26, 0, 60, 1.2, [0.9, 1.3], (x, z) => isInner(x, z) && edgeDistance(x, z) > 3.6 && Math.abs(x - CHURCH.x) > 11 && offRoad(x, z, 5));
+  scatter(['bush'], 60, 0, 60, 0, [0.7, 1.4], (x, z) => isInner(x, z) && edgeDistance(x, z) > 2.4 && edgeDistance(x, z) < 5.5 && isFree(x, z, 0.3) && offRoad(x, z));
+  scatter(['gravestone', 'marker_A', 'grave_broken'], 26, 0, 76, 1.2, [0.9, 1.1], (x, z) => inWoods(x, z) && offRoad(x, z, 4.2));
+  scatter(['rock', 'rock_B'], 34, 0, WORLD_RADIUS, 1.4, [0.8, 1.7], (x, z) => inWoods(x, z) && offRoad(x, z));
   // A wall of forest that nobody gets through
-  scatter(['pine_L', 'pine_M', 'oak', 'bare_L', 'pine_L'], 420, WORLD_RADIUS + 1, WORLD_RADIUS + 24, 1, [1.2, 2], () => true);
-  scatter(['bush'], 190, YARD, WORLD_RADIUS, 0, [0.9, 1.9], (x, z) => isOutside(x, z) && offRoad(x, z, 3) && isFree(x, z, 0.4));
-  scatter(['bush'], 16, 6, 32, 0, [0.6, 0.95], (x, z) => isInside(x, z) && offRoad(x, z, 2.6) && isFree(x, z, 0.5));
-  scatter(['grass', 'grass_B'], 2600, 3, WORLD_RADIUS, 0, [0.6, 1.15], (x, z) => offRoad(x, z, 1.8) && isFree(x, z, -0.4));
+  scatter(['pine_L', 'pine_M', 'oak', 'bare_L', 'pine_L'], 440, WORLD_RADIUS + 1, WORLD_RADIUS + 24, 1, [1.2, 2], () => true);
+  scatter(['bush'], 260, 0, WORLD_RADIUS, 0, [0.9, 1.9], (x, z) => inWoods(x, z) && offRoad(x, z, 3) && isFree(x, z, 0.4));
+  scatter(['grass', 'grass_B'], 3400, 0, WORLD_RADIUS, 0, [0.6, 1.25], (x, z) => offRoad(x, z, 2.6) && edgeDistance(x, z) > 2.6 && isFree(x, z, -0.4));
 
-  // Stones on the roads
-  for (let i = 0; i < 260; i++) {
-    const along = random(2, 26);
-    const s = random(-1.5, 1.5);
-    const side = Math.floor(random(0, 4)) * (Math.PI / 2);
-    place(`path_${'ABCD'[Math.floor(random(0, 4))]}`, Math.cos(side) * along - Math.sin(side) * s, Math.sin(side) * along + Math.cos(side) * s, random(0, 6), random(0.7, 1.05), 0.04);
+  // Stones on the trail where it goes through the graveyard, the village and up to the church
+  const long = along(0, 0, TRAIL).long;
+  for (let i = 0; i < 900; i++) {
+    const p = pointOn(TRAIL, random(0, long));
+    if (!inYard(p.x, p.z) && !inVillage(p.x, p.z, -6) && !(isInner(p.x, p.z) && p.z < 14)) continue;
+    const s = random(-1.6, 1.6);
+    const x = p.x - p.dz * s;
+    const z = p.z + p.dx * s;
+    place(`path_${'ABCD'[Math.floor(random(0, 4))]}`, x, z, random(0, 6), random(0.7, 1.05), 0.04);
   }
   for (const p of placed.jack ?? []) {
     const v = new THREE.Vector3().setFromMatrixPosition(p);
@@ -342,32 +374,6 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
     const v = new THREE.Vector3().setFromMatrixPosition(p);
     lamps.push({ x: v.x, y: v.y + 1.5, z: v.z, color: 0xffb060, power: 0.6 });
   }
-
-  // The flame that must not go out
-  place('flame', FLAME.x, FLAME.z, 0, 2.6);
-  const flameLamp: Lamp = { x: FLAME.x, y: heightAt(FLAME.x, FLAME.z) + 2.1, z: FLAME.z, color: 0xffc070, power: 2.4 };
-  lamps.push(flameLamp);
-  const fire = new THREE.Mesh(new THREE.IcosahedronGeometry(0.3, 2).scale(1, 1.5, 1), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(9, 4.6, 1.3), fog: false }));
-  fire.position.set(flameLamp.x, flameLamp.y - 0.75, flameLamp.z);
-  scene.add(fire);
-
-  // Gates that open and close: the one behind the hero, and the one to the church
-  const gateModel = models.gate;
-  const gates = [YARD, -YARD].map((z) => {
-    const mesh = new THREE.Mesh(gateModel.geometry, gateModel.material);
-    mesh.position.set(0, heightAt(0, z), z);
-    mesh.scale.set(1, 1.25, 1);
-    mesh.castShadow = mesh.receiveShadow = true;
-    scene.add(mesh);
-    const colliders = [-1.8, -1.1, -0.4, 0.4, 1.1, 1.8].map((x) => nav.add(x, z, 0.5));
-    return { mesh, colliders };
-  });
-  const setGate = (i: number, isOpen: boolean) => {
-    gates[i].mesh.visible = !isOpen;
-    for (const c of gates[i].colliders) c.off = isOpen;
-    nav.changed();
-  };
-  setGate(0, true);
 
   const meshes: Record<string, THREE.InstancedMesh> = {};
   for (const [name, matrices] of Object.entries(placed)) {
@@ -394,9 +400,9 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   bulbs.frustumCulled = false;
   scene.add(bulbs);
 
-  nav.search(0, 0);
+  nav.search(START.x, START.z);
   return {
-    lamps, flameLamp, fire, setGate,
+    lamps, posts,
     graves: graves.filter((p) => nav.isReachable(p.x, p.z)),
     /** Puts back what was blown away. */
     restore() {

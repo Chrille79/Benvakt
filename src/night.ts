@@ -7,7 +7,7 @@ import { bayer16 } from 'three/examples/jsm/tsl/math/Bayer.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { fxaa } from 'three/examples/jsm/tsl/display/FXAANode.js';
 import { gaussianBlur } from 'three/examples/jsm/tsl/display/GaussianBlurNode.js';
-import { baseHeight, MOON_DIR } from './layout';
+import { heightAt, MOON_DIR } from './layout';
 import type { Lamp } from './scenery';
 import { damp } from './util';
 
@@ -168,7 +168,7 @@ export function createNight(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
       ambient.intensity = 0.85 + strike * 2 + dawnLevel * 2.2;
       thickness.value = 1 - dawnLevel * 0.55;
       // It stays below, so that the cliffs rise out of it
-      floorY.value += (baseHeight(at.x, at.z) - 0.3 - floorY.value) * damp(3, dt || 0.016);
+      floorY.value += (heightAt(at.x, at.z) - 0.3 - floorY.value) * damp(3, dt || 0.016);
       fogBox.position.set(at.x, floorY.value + 5.5, at.z);
       for (const h of holes) h.value.w = Math.max(0.01, h.value.w - dt * 1.1);
       for (const f of flashes) {

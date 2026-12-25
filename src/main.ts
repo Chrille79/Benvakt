@@ -7,13 +7,13 @@ import { createEyes } from './eyes';
 import { createFx } from './fx';
 import { createHero } from './hero';
 import { createHorde, type Prey, type Skeleton } from './horde';
-import { FLAME, heightAt, START } from './layout';
+import { CHURCH, heightAt, START } from './layout';
+import { createJourney } from './journey';
 import { createNav } from './nav';
 import { createNight } from './night';
 import { createScenery } from './scenery';
-import { BOW, CRANK_TIME, HERO, STROKES, VIGIL, WEAPONS } from './tuning';
+import { CAST_FROM, CRANK_TIME, HERO, STRONGER, WEAPONS } from './tuning';
 import { clamp, damp, lerp, rand, smoothstep } from './util';
-import { createVigil } from './vigil';
 import { createWeapons, type Weapon } from './weapons';
 
 const $ = <T extends HTMLElement>(q: string) => document.querySelector<T>(q)!;
@@ -147,10 +147,9 @@ async function main() {
   const begin = () => {
     leave();
     horde.clear();
-    vigil.begin();
+    journey.begin();
     eyes.reset();
     bolts.clear();
-    bow.reset();
     hero.hasBow = false;
     Object.assign(view, { yaw: START.yaw, pitch: -0.02 });
     combo = 0;
@@ -182,17 +181,16 @@ async function main() {
     startButton.textContent = 'Fortsätt';
   };
   document.addEventListener('pointerlockchange', () => void (document.pointerLockElement || pause()));
-  const vigil = createVigil(nav, horde, hero, fx, audio, night, scenery, weapons, say);
+  const journey = createJourney(scene, nav, horde, hero, bow, fx, audio, night, scenery, weapons, say);
   const eyes = createEyes(scene, audio);
-  const bolts = createBolts(scene, hero, fx, audio, () => vigil.prey.hurt(VIGIL.bolt, null!));
+  const bolts = createBolts(scene, hero, fx, audio);
   horde.onCast.push(bolts.cast);
-  const result = () => `${horde.stats.killed} skelett krossade. Lyktan hade ${Math.round((vigil.flame / VIGIL.flame) * 100)} % kvar.\n${vigil.losses ? `Du försökte ${vigil.losses + 1} gånger.` : 'Och du klarade det på första försöket.'}`;
-  const heroPrey: Prey = { x: 0, y: 0, z: 0, reach: 1.75, hurt: (damage, s) => void hero.hurt(damage, s.x, s.z) };
+  const result = () => `${journey.points} av ${journey.total} kristaller, och ${horde.stats.killed} skelett krossade.\n${journey.deaths ? `Du föll ${journey.deaths} ${journey.deaths > 1 ? 'gånger' : 'gång'} på vägen.` : 'Och du föll inte en enda gång.'}`;
+  const heroPrey: Prey = { x: 0, y: 0, z: 0, reach: 1.75, range: CAST_FROM, hurt: (damage, s) => void hero.hurt(damage, s.x, s.z) };
   const weaponPrey = new Map<Weapon, Prey>(weapons.list.map((w) => [w, { x: w.x, y: w.y, z: w.z, reach: w.collider.r + 1.25, hurt: (damage) => weapons.hurt(w, damage) }]));
   const preyOf = (s: Skeleton): Prey | null => {
     if (hero.dead) return null;
     const d = Math.hypot(hero.pos.x - s.x, hero.pos.z - s.z);
-    if (!s.hunter && !(d < VIGIL.notice && !manned)) return vigil.prey;
     if (manned) return weaponPrey.get(manned)!;
     for (const w of weapons.list) if (w.crank > 0 && w.hp > 0 && Math.hypot(w.x - s.x, w.z - s.z) < Math.min(9, d * 0.8)) return weaponPrey.get(w)!;
     return heroPrey;
@@ -283,14 +281,12 @@ async function main() {
         night.lightning();
         audio.thunder();
       }
-      if (hero.dead || vigil.phase === 'lost') {
-        if (!hero.dead) say('Lyktan slocknade …', 3);
-        vigil.losses++;
+      if (hero.dead) {
         phase = 'dead';
         endTimer = 2.6;
         leave();
         slow = 1.2;
-      } else if (vigil.phase === 'done') {
+      } else if (journey.isDone) {
         phase = 'won';
         endTimer = 3;
         leave();
@@ -302,15 +298,14 @@ async function main() {
       if (before > 0 && endTimer <= 0) {
         if (phase === 'dead') {
           bolts.clear();
-          bow.reset();
-          vigil.restart();
+          journey.restart();
           Object.assign(view, { yaw: hero.yaw, pitch: -0.05 });
           phase = 'play';
-          say('Lyktan brinner igen. Skydda den', 4);
-        } else showEnd('KYRKOGÅRDEN HÖLL', result());
+          say('Lyktan höll dig kvar. Försök igen', 4);
+        } else showEnd('DU NÅDDE KYRKAN', result());
       }
     }
-    vigil.update(dt, phase === 'play');
+    journey.update(dt, phase === 'play');
     eyes.update(dt, hero.pos);
     horde.update(dt, hero.pos, preyOf);
     weapons.update(dt);
@@ -320,11 +315,9 @@ async function main() {
     if (navTimer <= 0) {
       navTimer = 0.25;
       nav.search(hero.pos.x, hero.pos.z);
-      if (++searches % 4 === 0) vigil.search();
     }
   };
   let navTimer = 0;
-  let searches = 0;
 
   // ------------------------------------------------------------ Camera
   let zoom = 0;
@@ -334,9 +327,9 @@ async function main() {
     let fov = 62;
     let stiff = 18;
     if (phase === 'menu') {
-      const a = -0.35 + Math.sin(t * 0.07) * 0.2;
-      goal.set(3 - Math.sin(a) * 12, 3.1, 14 + Math.cos(a) * 2);
-      look.set(-12, 7.5, -20);
+      const a = Math.sin(t * 0.07) * 1.6;
+      goal.set(START.x - 2 + a, heightAt(START.x, START.z) + 2.6, START.z + 6);
+      look.set(CHURCH.x - 9, 12, CHURCH.z);
       stiff = 2;
     } else if (manned) {
       const w: Weapon = manned;
@@ -410,29 +403,16 @@ async function main() {
       el.dataset.state = w.hp <= 0 ? 'broken' : w.crank > 0 ? 'auto' : 'ready';
       el.innerHTML = `<b>${WEAPONS[w.kind].name}</b> ${Math.round(d)} m${w.hp <= 0 ? ' · trasig' : ''}`;
     });
-  const flameSign = document.createElement('div');
-  flameSign.className = 'sign';
-  $('#hud').append(flameSign);
-  /** Where the flame is, when one has turned away from it. */
-  const drawFlame = () => {
-    point.set(FLAME.x, 4.4, FLAME.z).project(camera);
-    flameSign.hidden = phase !== 'play' || vigil.phase === 'walk' || vigil.phase === 'open' || Math.hypot(FLAME.x - hero.pos.x, FLAME.z - hero.pos.z) < 7 || point.z > 1 || Math.abs(point.x) > 1.05;
-    if (flameSign.hidden) return;
-    flameSign.style.transform = `translate(${((point.x + 1) / 2) * innerWidth}px, ${Math.max(110, ((1 - point.y) / 2) * innerHeight)}px) translate(-50%, -100%)`;
-    flameSign.dataset.state = vigil.flame < VIGIL.flame * 0.35 ? 'broken' : 'ready';
-    flameSign.innerHTML = `<b>Lyktan</b> ${Math.round((vigil.flame / VIGIL.flame) * 100)} %`;
-  };
   let hintText = '';
   const drawHud = (real: number) => {
-    const isOn = vigil.phase !== 'walk';
-    hud.top.hidden = !isOn;
-    hud.clock.textContent = vigil.stroke ? `${vigil.stroke} av ${STROKES.length}` : 'Midnatt';
-    hud.bar.style.width = `${(vigil.flame / VIGIL.flame) * 100}%`;
-    hud.count.textContent = vigil.phase === 'fight' ? `Lyktan · ${vigil.left} skelett kvar` : 'Lyktan';
-    hud.life.style.width = `${(hero.hp / HERO.hp) * 100}%`;
+    hud.top.hidden = false;
+    hud.clock.textContent = `◆ ${journey.points}`;
+    hud.bar.style.width = `${((journey.points % STRONGER.every) / STRONGER.every) * 100}%`;
+    const lacks = STRONGER.every - (journey.points % STRONGER.every);
+    hud.count.textContent = journey.total - journey.points < lacks ? '' : `${lacks} till så blir du starkare`;
+    hud.life.style.width = `${(hero.hp / hero.maxHp) * 100}%`;
     messageTimer -= real;
     drawSigns();
-    drawFlame();
     const near = manned ?? weapons.nearest(hero.pos.x, hero.pos.y, hero.pos.z, HERO.leapReach);
     hud.weapon.hidden = !near;
     if (near) {
@@ -443,10 +423,10 @@ async function main() {
       $('#weapon .heat').hidden = near.kind !== 'gatling';
       $('#weapon .heat span').style.width = `${near.heat * 100}%`;
     }
-    let text = messageTimer > 0 ? message : phase === 'play' ? vigil.goal : '';
+    let text = messageTimer > 0 ? message : phase === 'play' ? journey.goal : '';
     if (phase === 'play' && near) {
       const def = WEAPONS[near.kind];
-      if (manned) text = near.jammed ? 'Överhettad!' : near.hp < def.hp * 0.25 ? 'Vapnet håller på att gå sönder! <kbd>E</kbd> Ur' : near.ammo < 1 ? 'Slut på skott. Spring till nästa! <kbd>E</kbd>' : near.kind === 'catapult' && vigil.stroke < 2 && messageTimer <= 0 ? 'Håll in musknappen och släpp' : text;
+      if (manned) text = near.jammed ? 'Överhettad!' : near.hp < def.hp * 0.25 ? 'Vapnet håller på att gå sönder! <kbd>E</kbd> Ur' : near.ammo < 1 ? 'Slut på skott. Spring till nästa! <kbd>E</kbd>' : near.kind !== 'gatling' && messageTimer <= 0 && horde.stats.killed < 40 ? 'Håll in musknappen och släpp' : text;
       else if (Math.hypot(near.x - hero.pos.x, near.z - hero.pos.z) > HERO.workReach) text = near.hp > 0 ? '<kbd>E</kbd> Hoppa in' : text;
       else if (near.hp <= 0) text = `<kbd>R</kbd> Håll in för att laga ${def.name.toLowerCase()}n`;
       else text = `<kbd>E</kbd> Hoppa in   <kbd>R</kbd> ${near.hp < def.hp * 0.67 ? 'Laga' : 'Veva igång'}`;
@@ -456,7 +436,7 @@ async function main() {
     hud.cross.hidden = !(manned?.kind === 'gatling' || usesBow);
     hud.cross.dataset.state = usesBow ? (isOnFoe ? 'foe' : 'bow') : '';
     hud.cross.style.setProperty('--pull', String(usesBow ? bow.draw : 1));
-    hud.hand.innerHTML = hero.hasBow ? `<b>Båge</b> ${'➶'.repeat(bow.arrows)}<s>${'➶'.repeat(BOW.arrows - bow.arrows)}</s><kbd>Q</kbd> svärd` : '<b>Svärd</b><kbd>Q</kbd> båge';
+    hud.hand.innerHTML = hero.hasBow ? `<b>Båge</b> ${'➶'.repeat(bow.arrows)}<s>${'➶'.repeat(bow.max - bow.arrows)}</s><kbd>Q</kbd> svärd` : '<b>Svärd</b><kbd>Q</kbd> båge';
     comboTimer -= real;
     if (comboTimer <= 0) combo = 0;
     if (combo >= 4) hud.combo.textContent = `${combo} krossade!`;
@@ -524,7 +504,7 @@ async function main() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       game: {
-        hero, horde, weapons, bow, vigil, eyes, bolts, createNav, night, fx, nav, scenery, view, camera, renderer, scene, held, pressed, mouse, pace, begin, step, render,
+        hero, horde, weapons, bow, journey, eyes, bolts, createNav, night, fx, nav, scenery, view, camera, renderer, scene, held, pressed, mouse, pace, begin, step, render,
         man: (i: number) => {
           leave();
           manned = weapons.list[i];

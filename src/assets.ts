@@ -39,7 +39,9 @@ export function atlasMaterial(name: string, map: THREE.Texture): THREE.Material 
     const grey: any = vec3(paint.dot(vec3(0.3, 0.6, 0.1)));
     const leaves: any = (mix(paint, grey, 0.12) as any).mul(vec3(0.5, 0.95, 0.72));
     const bark: any = (mix(paint, grey, 0.62) as any).mul(vec3(0.62, 0.56, 0.52));
-    m.colorNode = name === 'forest' ? mix(bark, leaves, smoothstep(-0.02, 0.04, paint.g.sub(paint.r))) : paint;
+    const rock: any = (mix(paint, grey, 0.35) as any).mul(vec3(0.6, 0.66, 0.78));
+    const wood: any = mix(bark, leaves, smoothstep(-0.02, 0.04, paint.g.sub(paint.r)));
+    m.colorNode = name === 'forest' ? mix(wood, rock, smoothstep(0, 0.03, paint.b.sub(paint.g))) : paint;
     m.maskNode = notInTheWay;
     m.maskShadowNode = bool(true);
     m.emissiveNode = moonRim();

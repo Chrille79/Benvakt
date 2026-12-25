@@ -47,7 +47,6 @@ export interface Skeleton {
   tint: number;
   dead: boolean;
   stun: number;
-  hunter: boolean; // After the hero, and not the flame
   rest: number; // Until a mage can throw again
   casts: boolean;
   fall: number; // How far it has fallen, after a shove
@@ -56,7 +55,6 @@ export interface Skeleton {
 /** Whatever the horde is after right now. */
 export interface Prey {
   range?: number; // From how far away a mage can throw at it
-  nav?: Nav; // Knows the way there, when it isn't the hero
   x: number;
   y: number;
   z: number;
@@ -260,7 +258,7 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
       const def = SKELETONS[kind];
       const s: Skeleton = {
         kind, x, z, y: heightAt(x, z), vx: 0, vz: 0, yaw: rand(0, 6), hp: def.hp, scale: def.scale * rand(0.93, 1.09), speed: def.speed * rand(0.85, 1.18),
-        state: fromGround ? 'spawn' : 'move', time: 0, gait: rand(0, 3), struck: false, flash: 0, tint: rand(0.78, 1.08), dead: false, stun: 0, hunter: false, rest: rand(0, 1), casts: false, fall: 0,
+        state: fromGround ? 'spawn' : 'move', time: 0, gait: rand(0, 3), struck: false, flash: 0, tint: rand(0.78, 1.08), dead: false, stun: 0, rest: rand(0, 1), casts: false, fall: 0,
       };
       list.push(s);
       if (fromGround) {
@@ -371,7 +369,7 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
           else {
             way.x = (tx - s.x) / d;
             way.z = (tz - s.z) / d;
-            if (d > 5 || !isLevel) (prey.nav ?? nav).direction(s.x, s.z, way);
+            if (d > 5 || !isLevel) nav.direction(s.x, s.z, way);
             wantX = way.x * s.speed;
             wantZ = way.z * s.speed;
             s.yaw += angleDiff(Math.atan2(way.x, way.z), s.yaw) * damp(7, dt);

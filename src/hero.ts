@@ -6,7 +6,7 @@ import type { Bow } from './bow';
 import type { Fx } from './fx';
 import type { Horde } from './horde';
 import { FOG_LAYER } from './night';
-import { heightAt, mayWalk, START } from './layout';
+import { heightAt, START, WORLD_RADIUS } from './layout';
 import type { Nav } from './nav';
 import { BOW, HERO } from './tuning';
 import { angleDiff, clamp, damp, rand } from './util';
@@ -150,6 +150,7 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
     playing = clip;
   };
 
+  const mayWalk = (x: number, z: number) => Math.hypot(x, z) < WORLD_RADIUS - 1;
   const pos = new THREE.Vector3();
   const vel = new THREE.Vector3();
   const lamp = new THREE.Vector3();
@@ -176,14 +177,15 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
     },
     leap: 0, // From 1 to 0 on the way into a weapon
     seat: null as null | { x: number; z: number; yaw: number; work: boolean },
-    isChurchOpen: false,
+    maxHp: HERO.hp,
+    power: HERO.swingDamage, // Of the sword
     reset(from: { x: number; z: number; yaw: number } = START) {
       pos.set(from.x, heightAt(from.x, from.z), from.z);
       vel.set(0, 0, 0);
       rise = 0;
       isUp = false;
       hero.perched = 0;
-      Object.assign(hero, { hp: HERO.hp, dead: false, dodge: 0, dodgeWait: 0, swing: 0, stagger: 0, leap: 0, seat: null, yaw: from.yaw });
+      Object.assign(hero, { hp: hero.maxHp, dead: false, dodge: 0, dodgeWait: 0, swing: 0, stagger: 0, leap: 0, seat: null, yaw: from.yaw });
       play('idle', 0);
     },
     hurt(damage: number, fromX: number, fromZ: number): boolean {
@@ -205,12 +207,12 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
       clock += dt;
       hero.calm += dt;
       hero.dodgeWait -= dt;
-      if (hero.calm > HERO.regenDelay && !hero.dead) hero.hp = Math.min(HERO.hp, hero.hp + HERO.regen * dt);
+      if (hero.calm > HERO.regenDelay && !hero.dead) hero.hp = Math.min(hero.maxHp, hero.hp + HERO.regen * dt);
 
       if (hero.seat) {
         const k = damp(hero.leap > 0 ? 11 : 14, dt);
         hero.leap = Math.max(0, hero.leap - dt * 3.4);
-        if (!hero.seat.work && !hero.dead) hero.hp = Math.min(HERO.hp, hero.hp + HERO.crewRegen * dt);
+        if (!hero.seat.work && !hero.dead) hero.hp = Math.min(hero.maxHp, hero.hp + HERO.crewRegen * dt);
         pos.x += (hero.seat.x - pos.x) * k;
         pos.z += (hero.seat.z - pos.z) * k;
         hero.yaw += angleDiff(hero.seat.yaw, hero.yaw) * k;
@@ -283,7 +285,7 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
               if (d > HERO.swingReach || Math.abs(s.y - pos.y) > 2.2 || (d > 1 && Math.abs(angleDiff(Math.atan2(dx, dz), hero.yaw)) > HERO.swingArc)) continue;
               const k = 9 / Math.max(d, 0.5);
               count++;
-              if (horde.hit(s, HERO.swingDamage, dx * k, 4, dz * k, 2.4)) killed++;
+              if (horde.hit(s, hero.power, dx * k, 4, dz * k, 2.4)) killed++;
             }
             if (count) onStrike(count, killed);
           }
@@ -299,9 +301,9 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
           pos.z = fromZ;
         }
         nav.climb(pos, fromX, fromZ, pos.y);
-        if (!mayWalk(pos.x, pos.z, hero.isChurchOpen)) {
-          if (mayWalk(pos.x, fromZ, hero.isChurchOpen)) pos.z = fromZ;
-          else if (mayWalk(fromX, pos.z, hero.isChurchOpen)) pos.x = fromX;
+        if (!mayWalk(pos.x, pos.z)) {
+          if (mayWalk(pos.x, fromZ)) pos.z = fromZ;
+          else if (mayWalk(fromX, pos.z)) pos.x = fromX;
           else pos.set(fromX, pos.y, fromZ);
         }
         const speed = Math.hypot(vel.x, vel.z);

@@ -1,10 +1,10 @@
 # Benvakt
 
-Följ stigen genom skogen till kyrkogården. Där brinner en lykta som de döda vill släcka. Håll den vid liv i fem klockslag,
-med katapulten, bågen, svärdet och det du hinner laga däremellan. Sedan är vägen till kyrkan fri.
+Kyrkan ligger uppe på berget, men kanten är för brant att klättra uppför. Hitta vägen runt, genom skogen, kyrkogården och
+byn, och leta kristaller vid sidan av stigen. De gör dig starkare, men de döda sover runt dem.
 
-Grenen `stigen` är den första platsen på en stig genom skogen. Den öppna världen finns på `main` (taggen `oppen-varld`), och
-ett försök med en spiral upp för ett berg i grenen `spiral`.
+Grenen `rundan` är den här banan. Den första öppna världen finns på `main` (taggen `oppen-varld`), en spiral upp för ett berg
+i grenen `spiral` och en natt på kyrkogården i grenen `stigen`.
 
 ```
 npm install
@@ -29,15 +29,15 @@ Kräver en webbläsare med WebGPU eller WebGL 2.
 ## Var saker finns
 
 - `src/tuning.ts`: alla siffror som styr känslan och svårigheten
-- `src/layout.ts`: stigen, kyrkogården, var man får gå och var vapnet står
-- `src/bolts.ts`: magikernas kulor, mot den som klättrar
+- `src/layout.ts`: berget, stigen, platserna och var vapnen står
+- `src/bolts.ts`: magikernas kulor
 - `src/bow.ts`: bågen och pilarna
-- `src/vigil.ts`: natten på kyrkogården: grindarna, klockslagen och lyktan
+- `src/journey.ts`: rundan: kristallerna, de som vaktar dem, lyktorna och kyrkan
 - `src/eyes.ts`: ögonen mellan träden
 - `src/scenery.ts`, `src/night.ts`: miljön, ljuset och dimman
 - `src/hero.ts`, `src/horde.ts`, `src/weapons.ts`: hjälten, skeletten och vapnen
 - `src/fx.ts`, `src/audio.ts`: rök, eld, ben och ljud
-- `tools/bot.js`: en robot som spelar kyrkogården, för att hitta fel och mäta svårigheten
+- `tools/bot.js`: en robot som går rundan, för att hitta fel och mäta svårigheten
 
 ## Tack till
 

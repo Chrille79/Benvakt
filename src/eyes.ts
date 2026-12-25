@@ -1,18 +1,18 @@
 import * as THREE from 'three/webgpu';
 import type { Audio } from './audio';
-import { heightAt, TRAIL, TRAIL_WIDTH, trailDistance } from './layout';
+import { edgeDistance, heightAt, inYard, pathDistance, TRAIL } from './layout';
 import { damp, rand, seeded } from './util';
 
 /** Something looks at whoever walks through the woods, and is gone when one comes closer. */
 export function createEyes(scene: THREE.Scene, audio: Audio) {
   const random = seeded(31);
   const list: { x: number; y: number; z: number; open: number; blink: number; shy: number; isGone: boolean }[] = [];
-  for (let i = 0; i < 400 && list.length < 26; i++) {
+  for (let i = 0; i < 1500 && list.length < 60; i++) {
     const [ax, az] = TRAIL[Math.floor(random(0, TRAIL.length - 1))];
-    const x = ax + random(-20, 20);
-    const z = az + random(-14, 6);
-    const d = trailDistance(x, z);
-    if (z < 28 || d < TRAIL_WIDTH + 2.5 || d > TRAIL_WIDTH + 10 || list.some((e) => Math.hypot(e.x - x, e.z - z) < 3)) continue;
+    const x = ax + random(-24, 24);
+    const z = az + random(-24, 24);
+    const d = pathDistance(x, z);
+    if (d < 9 || d > 24 || inYard(x, z, 2) || edgeDistance(x, z) < 5 || Math.hypot(x, z) > 78 || list.some((e) => Math.hypot(e.x - x, e.z - z) < 3)) continue;
     list.push({ x, y: heightAt(x, z) + random(0.9, 2.1), z, open: 0, blink: random(0, 5), shy: random(7.5, 11), isGone: false });
   }
   const material = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(5, 2.4, 0.5) });
