@@ -1,7 +1,7 @@
 # Benvakt
 
 Följ stigen genom skogen till kyrkogården. Där brinner en lykta som de döda vill släcka. Håll den vid liv i fem klockslag,
-med katapulten, svärdet och det du hinner laga däremellan. Sedan är vägen till kyrkan fri.
+med katapulten, bågen, svärdet och det du hinner laga däremellan. Sedan är vägen till kyrkan fri.
 
 Grenen `stigen` är den första platsen på en stig genom skogen. Den öppna världen finns på `main` (taggen `oppen-varld`), och
 ett försök med en spiral upp för ett berg i grenen `spiral`.
@@ -31,6 +31,7 @@ Kräver en webbläsare med WebGPU eller WebGL 2.
 - `src/tuning.ts`: alla siffror som styr känslan och svårigheten
 - `src/layout.ts`: stigen, kyrkogården, var man får gå och var vapnet står
 - `src/bolts.ts`: magikernas kulor, mot den som klättrar
+- `src/bow.ts`: bågen och pilarna
 - `src/vigil.ts`: natten på kyrkogården: grindarna, klockslagen och lyktan
 - `src/eyes.ts`: ögonen mellan träden
 - `src/scenery.ts`, `src/night.ts`: miljön, ljuset och dimman

@@ -27,6 +27,19 @@ export const HERO = {
   workReach: 4.4,
 };
 
+/** Q changes between the sword and the bow. */
+export const BOW = {
+  arrows: 12,
+  every: 2.4, // Seconds until there is one more
+  time: 0.6, // To pull it all the way
+  wait: 0.25, // Until the next arrow is on the string
+  damage: 3,
+  quick: 1, // When it isn't pulled all the way
+  speed: 48,
+  gravity: 7,
+  pace: 0.5, // How fast one walks while pulling
+};
+
 export type SkeletonKind = 'minion' | 'rogue' | 'warrior' | 'mage';
 export const SKELETONS: Record<SkeletonKind, { hp: number; speed: number; run: boolean; damage: number; scale: number }> = {
   minion: { hp: 2, speed: 2.6, run: false, damage: 7, scale: 1 },
@@ -46,6 +59,8 @@ export const VIGIL = {
   before: 7, // Seconds from the gate closing to the first stroke
   rest: 9, // From the last one falling to the next stroke
   hunters: 0.25, // This many go for the hero instead
+  aim: 15, // From here the mages throw at the flame
+  bolt: 8, // What it costs each time
   notice: 3.2, // Any of them turns on the hero this close
 };
 /** Every stroke of the bell: who comes, and from where. */
@@ -53,9 +68,9 @@ export type Side = 'west' | 'east' | 'north' | 'graves';
 export const STROKES: { say: string; groups: { from: Side; kind: SkeletonKind; count: number; after: number }[] }[] = [
   { say: 'Klockan slår ett. Gravarna öppnar sig …', groups: [{ from: 'graves', kind: 'minion', count: 9, after: 0 }] },
   { say: 'Klockan slår två. De kommer från väster!', groups: [{ from: 'west', kind: 'minion', count: 16, after: 0 }] },
-  { say: 'Klockan slår tre. Något springer i öster!', groups: [{ from: 'east', kind: 'rogue', count: 9, after: 0 }, { from: 'graves', kind: 'minion', count: 9, after: 5 }] },
-  { say: 'Klockan slår fyra. De slår upp norra grinden!', groups: [{ from: 'north', kind: 'minion', count: 20, after: 0 }, { from: 'north', kind: 'warrior', count: 4, after: 6 }] },
-  { say: 'Klockan slår fem. De kommer från alla håll!', groups: [{ from: 'west', kind: 'minion', count: 14, after: 0 }, { from: 'east', kind: 'minion', count: 14, after: 4 }, { from: 'graves', kind: 'warrior', count: 4, after: 9 }, { from: 'north', kind: 'rogue', count: 8, after: 14 }] },
+  { say: 'Klockan slår tre. Något springer i öster, och magiker i väster!', groups: [{ from: 'east', kind: 'rogue', count: 9, after: 0 }, { from: 'graves', kind: 'minion', count: 9, after: 5 }, { from: 'west', kind: 'mage', count: 2, after: 3 }] },
+  { say: 'Klockan slår fyra. De slår upp norra grinden!', groups: [{ from: 'north', kind: 'minion', count: 20, after: 0 }, { from: 'north', kind: 'warrior', count: 4, after: 6 }, { from: 'east', kind: 'mage', count: 2, after: 9 }] },
+  { say: 'Klockan slår fem. De kommer från alla håll!', groups: [{ from: 'west', kind: 'minion', count: 14, after: 0 }, { from: 'east', kind: 'minion', count: 14, after: 4 }, { from: 'graves', kind: 'warrior', count: 4, after: 9 }, { from: 'north', kind: 'rogue', count: 8, after: 14 }, { from: 'east', kind: 'mage', count: 2, after: 6 }] },
 ];
 /** Mages throw these at whoever has climbed out of reach. */
 export const BOLT = { speed: 12, damage: 9, reach: 24, follow: 0.9, wait: 2.4, patience: 3 };

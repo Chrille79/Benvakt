@@ -36,3 +36,9 @@ html, body { height: 100%; overflow: hidden; background: #05070f; color: #e9eefc
 #menu button:not(:disabled):hover { background: #ffc673; }
 #menu dl { display: grid; grid-template-columns: auto auto; gap: 5px 18px; margin-top: 10px; text-align: left; opacity: .88; }
 #menu dt { text-align: right; font-weight: bold; color: #ffc27a; }
+#hand { position: absolute; left: 28px; bottom: 54px; font-size: 15px; }
+#hand b { margin-right: 8px; }
+#hand s { opacity: .22; text-decoration: none; }
+#hand kbd { margin: 0 5px 0 14px; padding: 0 7px; border-radius: 5px; background: #ffb45e; color: #1a1005; font: bold 13px/20px inherit; text-shadow: none; }
+#cross[data-state='bow'], #cross[data-state='foe'] { opacity: calc(.45 + .55 * var(--pull)); scale: calc(1.7 - .8 * var(--pull)); }
+#cross[data-state='foe'] { filter: sepia(1) saturate(9) hue-rotate(-35deg); }

@@ -2,12 +2,13 @@ import * as THREE from 'three/webgpu';
 import { texture } from 'three/tsl';
 import { loadGltf, moonRim } from './assets';
 import type { Audio } from './audio';
+import type { Bow } from './bow';
 import type { Fx } from './fx';
 import type { Horde } from './horde';
 import { FOG_LAYER } from './night';
 import { heightAt, mayWalk, START } from './layout';
 import type { Nav } from './nav';
-import { HERO } from './tuning';
+import { BOW, HERO } from './tuning';
 import { angleDiff, clamp, damp, rand } from './util';
 
 const CLIPS = {
@@ -23,9 +24,10 @@ export interface Intent {
   swing: boolean;
   jump: boolean;
   hold: boolean; // The jump key is still down
+  aim: THREE.Vector3; // Where the bow points
 }
 
-export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx: Fx, audio: Audio, onStrike: (count: number, killed: number) => void) {
+export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx: Fx, audio: Audio, bow: Bow, onStrike: (count: number, killed: number) => void) {
   const model = (await loadGltf('hero/Rogue_Hooded.glb')).scene as THREE.Group;
   const material = new THREE.MeshLambertNodeMaterial();
   model.traverse((o: any) => {
@@ -54,6 +56,50 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
   const light = new THREE.PointLight(0xffb070, 17, 19, 1.5);
   light.layers.enable(FOG_LAYER);
   scene.add(light);
+
+  /** Turns a bone so that the next one lies in that direction. */
+  const turned = new THREE.Quaternion();
+  const parentTurn = new THREE.Quaternion();
+  const bonePos = new THREE.Vector3();
+  const nextPos = new THREE.Vector3();
+  const pointBone = (name: string, next: string, dir: THREE.Vector3, weight: number) => {
+    const bone = model.getObjectByName(name)!;
+    bone.getWorldPosition(bonePos);
+    model.getObjectByName(next)!.getWorldPosition(nextPos).sub(bonePos).normalize();
+    turned.setFromUnitVectors(nextPos, dir);
+    const want = turned.multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
+    bone.parent!.getWorldQuaternion(parentTurn).invert();
+    bone.quaternion.slerp(parentTurn.multiply(want), weight);
+    bone.updateMatrixWorld(true);
+  };
+  const aimDir = new THREE.Vector3(0, 0, 1);
+  const side = new THREE.Vector3();
+  const armDir = new THREE.Vector3();
+  const upright = new THREE.Vector3(0, 1, 0);
+  const basis = new THREE.Matrix4();
+  let raise = 0; // How far up the bow is
+  const holdBow = (dt: number, aim: THREE.Vector3) => {
+    bow.group.visible = hero.hasBow && !hero.dead && !hero.seat;
+    sword.visible = !hero.hasBow || !!hero.seat;
+    lantern.visible = !bow.group.visible;
+    const isAiming = bow.group.visible && bow.isDrawing;
+    raise += ((isAiming ? 1 : 0) - raise) * damp(isAiming ? 16 : 7, dt);
+    if (!bow.group.visible) return;
+    aimDir.set(aim.x - pos.x, aim.y - pos.y - 1.15, aim.z - pos.z).normalize();
+    side.crossVectors(upright, aimDir).normalize(); // To the left
+    // The right arm holds it out, on the side where the camera sees it, and the left one pulls back
+    pointBone('upperarmr', 'lowerarmr', armDir.copy(aimDir).addScaledVector(side, -0.55).addScaledVector(upright, 0.15).normalize(), raise);
+    pointBone('lowerarmr', 'wristr', armDir.copy(aimDir).addScaledVector(side, -0.35).normalize(), raise);
+    pointBone('upperarml', 'lowerarml', armDir.copy(side).multiplyScalar(0.7).addScaledVector(aimDir, 0.9 - bow.draw * 1.1).addScaledVector(upright, 0.15).normalize(), raise);
+    pointBone('lowerarml', 'wristl', armDir.copy(side).multiplyScalar(-0.75).addScaledVector(aimDir, 0.9 - bow.draw * 0.35).normalize(), raise);
+    model.getObjectByName('handslotr')!.getWorldPosition(bow.group.position);
+    // Upright on the way to the shot, leaning when it is only carried
+    const lean = (1 - raise) * 0.9;
+    armDir.set(Math.sin(hero.yaw), -0.35, Math.cos(hero.yaw)).lerp(aimDir, raise).normalize();
+    side.crossVectors(upright, armDir).normalize();
+    basis.makeBasis(side, bonePos.crossVectors(armDir, side), armDir);
+    bow.group.quaternion.setFromRotationMatrix(basis).multiply(turned.setFromAxisAngle(nextPos.set(0, 0, 1), -lean - raise * 0.2));
+  };
 
   const mixer = new THREE.AnimationMixer(model);
   const actions = {} as Record<Clip, THREE.AnimationAction>;
@@ -87,6 +133,7 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
   let early = 0;
   const hero = {
     pos, vel, yaw: 0, hp: HERO.hp, dead: false,
+    hasBow: false, // Or the sword
     dodge: 0, dodgeWait: 0, swing: 0, swung: false, calm: 0, stagger: 0,
     /** Set while standing at a weapon or winding one up. */
     /** Seconds it has stood where no sword reaches. */
@@ -171,7 +218,7 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
             play('dodge', 0.05, 1.15, true);
             audio.play('swing', pos.x, pos.z, 0.35, 0.7);
             fx.dirt(pos.x, pos.y, pos.z, 5);
-          } else if (intent.swing && hero.swing <= 0 && hero.dodge <= 0) {
+          } else if (!hero.hasBow && intent.swing && hero.swing <= 0 && hero.dodge <= 0) {
             hero.swing = HERO.swingTime;
             hero.swung = false;
             hero.yaw = camYaw;
@@ -187,11 +234,12 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
           vel.x -= vel.x * slow;
           vel.z -= vel.z * slow;
         } else {
-          const pace = HERO.speed * (hero.swing > 0 ? 0.55 : 1) * (hero.stagger > 0 ? 0.4 : 1);
+          const pace = HERO.speed * (hero.swing > 0 ? 0.55 : 1) * (bow.isDrawing ? BOW.pace : 1) * (hero.stagger > 0 ? 0.4 : 1);
           const grip = damp(HERO.accel, dt);
           vel.x += (wx * pace - vel.x) * grip;
           vel.z += (wz * pace - vel.z) * grip;
-          if (w > 0.1 && hero.swing <= 0 && !hero.dead) hero.yaw += angleDiff(Math.atan2(wx, wz), hero.yaw) * damp(HERO.turn, dt);
+          if (bow.isDrawing) hero.yaw += angleDiff(camYaw + 0.15, hero.yaw) * damp(18, dt);
+          else if (w > 0.1 && hero.swing <= 0 && !hero.dead) hero.yaw += angleDiff(Math.atan2(wx, wz), hero.yaw) * damp(HERO.turn, dt);
         }
         hero.stagger -= dt;
         if (hero.swing > 0) {
@@ -280,6 +328,7 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
       group.rotation.y = hero.yaw;
       mixer.update(dt);
       group.updateMatrixWorld(true);
+      holdBow(dt, intent.aim);
       bulb.getWorldPosition(lamp);
       // A bit away from the body, so that the light reaches the face and what comes towards it
       light.position.set(lamp.x + Math.sin(hero.yaw) * 0.6, Math.max(lamp.y, pos.y + 1) + 0.45, lamp.z + Math.cos(hero.yaw) * 0.6);

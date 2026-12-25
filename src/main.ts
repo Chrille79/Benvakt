@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { sight } from './assets';
 import { createAudio } from './audio';
 import { createBolts } from './bolts';
+import { createBow } from './bow';
 import { createEyes } from './eyes';
 import { createFx } from './fx';
 import { createHero } from './hero';
@@ -10,7 +11,7 @@ import { FLAME, heightAt, START } from './layout';
 import { createNav } from './nav';
 import { createNight } from './night';
 import { createScenery } from './scenery';
-import { CRANK_TIME, HERO, STROKES, VIGIL, WEAPONS } from './tuning';
+import { BOW, CRANK_TIME, HERO, STROKES, VIGIL, WEAPONS } from './tuning';
 import { clamp, damp, lerp, rand, smoothstep } from './util';
 import { createVigil } from './vigil';
 import { createWeapons, type Weapon } from './weapons';
@@ -58,7 +59,14 @@ async function main() {
     combo += killed;
     comboTimer = 1.1;
   };
-  const hero = await createHero(scene, nav, horde, fx, audio, (count, killed) => {
+  const bow = await createBow(scene, nav, horde, fx, audio, (_, isKilled) => {
+    fx.shake.trauma = Math.min(1, fx.shake.trauma + 0.1);
+    if (isKilled) celebrate(1);
+  });
+  const aim = new THREE.Vector3();
+  const sightLine = new THREE.Vector3();
+  let isOnFoe = false;
+  const hero = await createHero(scene, nav, horde, fx, audio, bow, (count, killed) => {
     freeze = Math.max(freeze, killed ? 0.075 : 0.045);
     fx.shake.trauma = Math.min(1, fx.shake.trauma + 0.2 + count * 0.04);
     celebrate(killed);
@@ -94,7 +102,7 @@ async function main() {
   // ------------------------------------------------------------ Controls
   const held = new Set<string>();
   const pressed = new Set<string>();
-  const mouse = { x: 0, y: 0, down: false, clicked: false, rolled: false };
+  const mouse = { x: 0, y: 0, down: false, clicked: false, rolled: false, wheel: 0 };
   addEventListener('keydown', (e) => {
     if (e.repeat) return;
     held.add(e.code);
@@ -110,6 +118,7 @@ async function main() {
     if (phase === 'play' && document.pointerLockElement !== canvas) lock();
     mouse.down = mouse.clicked = true;
   });
+  canvas.addEventListener('wheel', (e) => void (mouse.wheel += e.deltaY), { passive: true });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   addEventListener('mouseup', () => (mouse.down = false));
   addEventListener('mousemove', (e) => {
@@ -141,6 +150,8 @@ async function main() {
     vigil.begin();
     eyes.reset();
     bolts.clear();
+    bow.reset();
+    hero.hasBow = false;
     Object.assign(view, { yaw: START.yaw, pitch: -0.02 });
     combo = 0;
     storm = 25;
@@ -173,7 +184,7 @@ async function main() {
   document.addEventListener('pointerlockchange', () => void (document.pointerLockElement || pause()));
   const vigil = createVigil(nav, horde, hero, fx, audio, night, scenery, weapons, say);
   const eyes = createEyes(scene, audio);
-  const bolts = createBolts(scene, hero, fx, audio);
+  const bolts = createBolts(scene, hero, fx, audio, () => vigil.prey.hurt(VIGIL.bolt, null!));
   horde.onCast.push(bolts.cast);
   const result = () => `${horde.stats.killed} skelett krossade. Lyktan hade ${Math.round((vigil.flame / VIGIL.flame) * 100)} % kvar.\n${vigil.losses ? `Du försökte ${vigil.losses + 1} gånger.` : 'Och du klarade det på första försöket.'}`;
   const heroPrey: Prey = { x: 0, y: 0, z: 0, reach: 1.75, hurt: (damage, s) => void hero.hurt(damage, s.x, s.z) };
@@ -236,7 +247,23 @@ async function main() {
       view.yaw += turn;
       view.pitch = clamp(view.pitch + tilt, -0.75, 0.42);
     }
+    // Sword or bow
+    if (phase === 'play' && !manned && !hero.seat) {
+      const wants = pressed.has('Digit1') ? false : pressed.has('Digit2') ? true : pressed.has('KeyQ') || Math.abs(mouse.wheel) > 60 ? !hero.hasBow : hero.hasBow;
+      if (wants !== hero.hasBow) {
+        hero.hasBow = wants;
+        bow.cancel();
+        audio.play('latch', hero.pos.x, hero.pos.z, 0.35, 1.6);
+      }
+    }
+    if (Math.abs(mouse.wheel) > 60) mouse.wheel = 0;
+    sightLine.copy(view.look).sub(view.pos).normalize();
+    isOnFoe = bow.target(view.pos, sightLine, view.pos.distanceTo(hero.pos), aim);
+    if (hero.hasBow && phase === 'play' && !manned && !hero.seat && hero.dodge <= 0) {
+      if (bow.pull(dt, mouse.down || mouse.clicked)) bow.shoot(point.copy(bow.group.position), aim);
+    } else if (bow.isDrawing) bow.cancel();
     hero.update(dt, {
+      aim,
       x: (held.has('KeyD') || held.has('ArrowRight') ? 1 : 0) - (held.has('KeyA') || held.has('ArrowLeft') ? 1 : 0),
       z: (held.has('KeyW') || held.has('ArrowUp') ? 1 : 0) - (held.has('KeyS') || held.has('ArrowDown') ? 1 : 0),
       dodge: wantsDodge,
@@ -275,6 +302,7 @@ async function main() {
       if (before > 0 && endTimer <= 0) {
         if (phase === 'dead') {
           bolts.clear();
+          bow.reset();
           vigil.restart();
           Object.assign(view, { yaw: hero.yaw, pitch: -0.05 });
           phase = 'play';
@@ -287,6 +315,7 @@ async function main() {
     horde.update(dt, hero.pos, preyOf);
     weapons.update(dt);
     bolts.update(dt);
+    bow.update(dt);
     navTimer -= dt;
     if (navTimer <= 0) {
       navTimer = 0.25;
@@ -298,6 +327,7 @@ async function main() {
   let searches = 0;
 
   // ------------------------------------------------------------ Camera
+  let zoom = 0;
   const goal = new THREE.Vector3();
   const look = new THREE.Vector3();
   const moveCamera = (dt: number, t: number) => {
@@ -329,10 +359,11 @@ async function main() {
       const s = Math.sin(view.yaw);
       const c = Math.cos(view.yaw);
       const cp = Math.cos(view.pitch);
-      const back = 6.7;
+      zoom += ((bow.isDrawing ? 1 : 0) - zoom) * damp(9, dt);
+      const back = 6.7 - zoom * 2.1;
       goal.set(hero.pos.x - s * cp * back - c * 0.85, hero.pos.y + 2.35 - Math.sin(view.pitch) * back, hero.pos.z - c * cp * back + s * 0.85);
       look.set(goal.x + s * cp * 20, goal.y + Math.sin(view.pitch) * 20, goal.z + c * cp * 20);
-      fov = 62 + (hero.dodge > 0 ? 6 : 0) + clamp(Math.hypot(hero.vel.x, hero.vel.z) - 6, 0, 3);
+      fov = 62 - zoom * 9 + (hero.dodge > 0 ? 6 : 0) + clamp(Math.hypot(hero.vel.x, hero.vel.z) - 6, 0, 3);
       if (phase === 'won') {
         goal.y += 2;
         stiff = 2;
@@ -359,7 +390,7 @@ async function main() {
   };
 
   // ------------------------------------------------------------ What is written on the screen
-  const hud = { top: $('#clock'), clock: $('#clock b'), bar: $('#clock span'), count: $('#clock small'), life: $('#life span'), weapon: $('#weapon'), hint: $('#hint'), cross: $('#cross'), combo: $('#combo'), fps: $('#fps') };
+  const hud = { top: $('#clock'), clock: $('#clock b'), bar: $('#clock span'), count: $('#clock small'), life: $('#life span'), weapon: $('#weapon'), hint: $('#hint'), cross: $('#cross'), hand: $('#hand'), combo: $('#combo'), fps: $('#fps') };
   const signs = weapons.list.map(() => {
     const el = document.createElement('div');
     el.className = 'sign';
@@ -421,7 +452,11 @@ async function main() {
       else text = `<kbd>E</kbd> Hoppa in   <kbd>R</kbd> ${near.hp < def.hp * 0.67 ? 'Laga' : 'Veva igång'}`;
     }
     if (text !== hintText) hud.hint.innerHTML = hintText = text;
-    hud.cross.hidden = !(manned?.kind === 'gatling');
+    const usesBow = !manned && hero.hasBow && phase === 'play';
+    hud.cross.hidden = !(manned?.kind === 'gatling' || usesBow);
+    hud.cross.dataset.state = usesBow ? (isOnFoe ? 'foe' : 'bow') : '';
+    hud.cross.style.setProperty('--pull', String(usesBow ? bow.draw : 1));
+    hud.hand.innerHTML = hero.hasBow ? `<b>Båge</b> ${'➶'.repeat(bow.arrows)}<s>${'➶'.repeat(BOW.arrows - bow.arrows)}</s><kbd>Q</kbd> svärd` : '<b>Svärd</b><kbd>Q</kbd> båge';
     comboTimer -= real;
     if (comboTimer <= 0) combo = 0;
     if (combo >= 4) hud.combo.textContent = `${combo} krossade!`;
@@ -445,7 +480,7 @@ async function main() {
       if (!paused) stepPlay(dt, real);
       drawHud(real);
     } else {
-      hero.update(dt, { x: 0, z: 0, dodge: false, swing: false, jump: false, hold: false }, view.yaw);
+      hero.update(dt, { x: 0, z: 0, dodge: false, swing: false, jump: false, hold: false, aim }, view.yaw);
       horde.update(dt, hero.pos, () => null);
       weapons.update(dt);
     }
@@ -489,7 +524,7 @@ async function main() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       game: {
-        hero, horde, weapons, vigil, eyes, bolts, createNav, night, fx, nav, scenery, view, camera, renderer, scene, held, pressed, mouse, pace, begin, step, render,
+        hero, horde, weapons, bow, vigil, eyes, bolts, createNav, night, fx, nav, scenery, view, camera, renderer, scene, held, pressed, mouse, pace, begin, step, render,
         man: (i: number) => {
           leave();
           manned = weapons.list[i];

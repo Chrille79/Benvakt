@@ -25,7 +25,7 @@ export function createVigil(nav: Nav, horde: Horde, hero: Hero, fx: Fx, audio: A
     flame: VIGIL.flame,
     losses: 0,
     prey: {
-      x: FLAME.x, y: flameY, z: FLAME.z, reach: 2.1, nav: toFlame,
+      x: FLAME.x, y: flameY, z: FLAME.z, reach: 2.1, nav: toFlame, range: VIGIL.aim,
       hurt(damage: number) {
         if (guard > 0 || vigil.phase !== 'fight') return;
         guard = VIGIL.guard;
@@ -115,7 +115,7 @@ export function createVigil(nav: Nav, horde: Horde, hero: Hero, fx: Fx, audio: A
           if (Math.hypot(x - hero.pos.x, z - hero.pos.z) < 5 || Math.hypot(x, z) < 8 || !toFlame.isOpen(x, z)) continue;
           queue.splice(queue.indexOf(q), 1);
           const s = horde.spawn(q.kind, x, z, q.from === 'graves');
-          if (s) s.hunter = Math.random() < VIGIL.hunters;
+          if (s) s.hunter = q.kind !== 'mage' && Math.random() < VIGIL.hunters;
         }
         if (!queue.length && !horde.list.length) {
           vigil.flame = Math.min(VIGIL.flame, vigil.flame + VIGIL.mend);

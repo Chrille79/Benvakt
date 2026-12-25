@@ -55,6 +55,7 @@ export interface Skeleton {
 
 /** Whatever the horde is after right now. */
 export interface Prey {
+  range?: number; // From how far away a mage can throw at it
   nav?: Nav; // Knows the way there, when it isn't the hero
   x: number;
   y: number;
@@ -358,14 +359,16 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
           s.state = 'idle';
         } else {
           if (s.state === 'idle') s.state = 'move';
-          const casts = !!prey.isPerched && s.kind === 'mage' && s.rest <= 0 && d < BOLT.reach;
+          const stands = s.kind === 'mage' && !!prey.range && d < prey.range;
+          const casts = s.kind === 'mage' && s.rest <= 0 && (stands || (!!prey.isPerched && d < BOLT.reach));
           if (casts || (d < prey.reach && isLevel)) {
             s.casts = casts;
             if (casts) s.rest = BOLT.wait * rand(0.8, 1.3);
             s.state = 'attack';
             s.time = 0;
             s.struck = false;
-          } else {
+          } else if (stands) s.yaw += angleDiff(toPrey, s.yaw) * damp(5, dt);
+          else {
             way.x = (tx - s.x) / d;
             way.z = (tz - s.z) / d;
             if (d > 5 || !isLevel) (prey.nav ?? nav).direction(s.x, s.z, way);
