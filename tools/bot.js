@@ -49,7 +49,8 @@ window.vigil = async (style = 'weapon', limit = 600) => {
       const [x, z] = trail[step];
       if (Math.hypot(x - hero.pos.x, z - hero.pos.z) < 1.5 && step < trail.length - 1) step++;
       go(x, z);
-    } else if (vigil.phase === 'open') go(hero.pos.z > 4 && Math.abs(hero.pos.x) < 4 ? 5 : hero.pos.z > -6 ? 4 : 0, hero.pos.z > -6 ? hero.pos.z - 4 : hero.pos.z > -19 && Math.abs(hero.pos.x) > 1 ? -19 : -34);
+    } else if (vigil.phase === 'open' && w.manned) pressed.add('KeyE');
+    else if (vigil.phase === 'open') go(hero.pos.z > 4 && Math.abs(hero.pos.x) < 4 ? 5 : hero.pos.z > -6 ? 4 : 0, hero.pos.z > -6 ? hero.pos.z - 4 : hero.pos.z > -19 && Math.abs(hero.pos.x) > 1 ? -19 : -34);
     else if (w.manned) {
       crewed += dt;
       const targets = up.filter((s) => to(s, w) > 11 && to(s, w) < 45);
