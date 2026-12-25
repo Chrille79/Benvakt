@@ -1,12 +1,13 @@
 import * as THREE from 'three/webgpu';
-import { loadModel, moonRim } from './assets';
+import { texture } from 'three/tsl';
+import { loadGltf, loadModel, moonRim } from './assets';
 import type { Audio } from './audio';
 import type { Fx } from './fx';
 import type { Horde, Skeleton } from './horde';
 import { FLAME, heightAt } from './layout';
 import type { Nav } from './nav';
 import { BOW } from './tuning';
-import { lerp, rand } from './util';
+import { lerp, rand, smoothstep } from './util';
 
 interface Arrow {
   pos: THREE.Vector3;
@@ -16,32 +17,30 @@ interface Arrow {
   stuck: boolean;
 }
 
+/** Where the string is, and how far back it goes. */
+const STRING = { rest: -0.33, reach: 0.5 };
+
 /** The bow: one at a time, far away. Few arrows, so that it is for those that matter. */
 export async function createBow(scene: THREE.Scene, nav: Nav, horde: Horde, fx: Fx, audio: Audio, onHit: (s: Skeleton, isKilled: boolean) => void) {
   const MAX = 40;
-  const { geometry, material } = await loadModel('skeletons/Skeleton_Arrow.gltf');
-  // Along z, with the point forward
-  const shape = geometry.clone().rotateX(Math.PI / 2).scale(1.5, 1.5, 1.5);
-  const mesh = new THREE.InstancedMesh(shape, material, MAX);
+  const { geometry, material } = await loadModel('hero/arrow_bow.gltf');
+  const mesh = new THREE.InstancedMesh(geometry, material, MAX);
   mesh.frustumCulled = false;
   mesh.castShadow = true;
   scene.add(mesh);
 
-  // The bow itself, in the plane of y and z, with the arrow along z
+  // Upright in the plane of y and z, with the arrow along z. The string is a morph target.
   const group = new THREE.Group();
-  const wood = new THREE.MeshLambertNodeMaterial({ color: 0x9a5a30 });
-  wood.emissiveNode = moonRim(0.8);
-  const tip = { y: 0.72, z: -0.24 };
-  const curve = new THREE.CatmullRomCurve3([[-0.82, -0.12], [-tip.y, tip.z], [-0.36, 0.0], [0, 0.07], [0.36, 0.0], [tip.y, tip.z], [0.82, -0.12]].map(([y, z]) => new THREE.Vector3(0, y, z)));
-  const limbs = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.04, 6), wood);
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.26, 8), new THREE.MeshLambertNodeMaterial({ color: 0x3a4a6a }));
-  grip.position.z = 0.07;
-  limbs.castShadow = true;
-  const cord = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, tip.y, tip.z), new THREE.Vector3(0, 0, tip.z), new THREE.Vector3(0, -tip.y, tip.z)]);
-  const string = new THREE.Line(cord, new THREE.LineBasicNodeMaterial({ color: 0xe8e2d0 }));
-  string.frustumCulled = false;
-  const nocked = new THREE.Mesh(shape, material);
-  group.add(limbs, grip, string, nocked);
+  const wood = (await loadGltf('hero/bow_withString.gltf')).scene.children[0] as THREE.Mesh;
+  const paint = new THREE.MeshLambertNodeMaterial();
+  paint.colorNode = texture((wood.material as THREE.MeshStandardMaterial).map!);
+  paint.emissiveNode = moonRim(0.8);
+  wood.material = paint;
+  wood.castShadow = true;
+  wood.frustumCulled = false;
+  wood.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
+  const nocked = new THREE.Mesh(geometry, material);
+  group.add(wood, nocked);
   group.visible = false;
   scene.add(group);
 
@@ -59,10 +58,11 @@ export async function createBow(scene: THREE.Scene, nav: Nav, horde: Horde, fx: 
     draw: 0, // 0 to 1
     isDrawing: false,
     timer: 0,
+    after: 0, // Time left of the follow-through
     reset() {
       list.length = 0;
       bow.arrows = BOW.arrows;
-      bow.draw = wait = bow.timer = 0;
+      bow.draw = wait = bow.timer = bow.after = 0;
       bow.isDrawing = false;
     },
     /** Holds back while the trigger is down. True the moment it lets go. A quick click still gives a weak shot. */
@@ -94,8 +94,8 @@ export async function createBow(scene: THREE.Scene, nav: Nav, horde: Horde, fx: 
       list.push({ pos: from.clone(), vel: vel.clone(), damage: bow.draw > 0.95 ? BOW.damage : BOW.quick, age: 0, stuck: false });
       bow.arrows--;
       bow.draw = 0;
-      audio.play('swing', from.x, from.z, 0.7, 1.7);
-      audio.play('wood', from.x, from.z, 0.25, 2.2);
+      bow.after = BOW.after;
+      audio.play('bow', from.x, from.z, 0.8, rand(0.95, 1.08));
     },
     /** What the middle of the picture points at. */
     target(eye: THREE.Vector3, dir: THREE.Vector3, skip: number, out: THREE.Vector3): boolean {
@@ -117,7 +117,18 @@ export async function createBow(scene: THREE.Scene, nav: Nav, horde: Horde, fx: 
       out.copy(eye).addScaledVector(dir, best);
       return isFoe;
     },
+    /** Pulls the string back. Gives the place for the hand that holds it, or false when none does. */
+    string(out: THREE.Vector3): boolean {
+      const isHeld = bow.isDrawing && bow.draw > 0.25;
+      const pull = isHeld ? smoothstep(0.25, 0.95, bow.draw) : 0;
+      wood.morphTargetInfluences![0] = pull;
+      nocked.visible = isHeld;
+      nocked.position.z = STRING.rest - pull * STRING.reach + 0.62;
+      group.localToWorld(out.set(0, 0, STRING.rest - pull * STRING.reach));
+      return isHeld;
+    },
     update(dt: number) {
+      bow.after -= dt;
       if (!bow.isDrawing) {
         bow.timer += dt;
         if (bow.timer > BOW.every) {
@@ -163,11 +174,6 @@ export async function createBow(scene: THREE.Scene, nav: Nav, horde: Horde, fx: 
         else mesh.setMatrixAt(i, m.compose(a.pos, q.setFromUnitVectors(forward, v.copy(a.vel).normalize()), one));
       }
       mesh.instanceMatrix.needsUpdate = true;
-      const back = tip.z - bow.draw * 0.42;
-      cord.attributes.position.setZ(1, back);
-      cord.attributes.position.needsUpdate = true;
-      nocked.visible = bow.isDrawing;
-      nocked.position.z = back + 0.55;
     },
   };
   return bow;

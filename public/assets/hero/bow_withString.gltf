@@ -15,12 +15,13 @@
     "nodes" : [
         {
             "mesh" : 0,
-            "name" : "Skeleton_Arrow"
+            "name" : "bow_withString"
         }
     ],
     "materials" : [
         {
-            "name" : "skeleton",
+            "doubleSided" : true,
+            "name" : "ranger",
             "pbrMetallicRoughness" : {
                 "baseColorTexture" : {
                     "index" : 0
@@ -32,7 +33,12 @@
     ],
     "meshes" : [
         {
-            "name" : "Cylinder.006",
+            "extras" : {
+                "targetNames" : [
+                    "Draw"
+                ]
+            },
+            "name" : "bow_withString",
             "primitives" : [
                 {
                     "attributes" : {
@@ -41,8 +47,17 @@
                         "NORMAL" : 2
                     },
                     "indices" : 3,
-                    "material" : 0
+                    "material" : 0,
+                    "targets" : [
+                        {
+                            "POSITION" : 4,
+                            "NORMAL" : 5
+                        }
+                    ]
                 }
+            ],
+            "weights" : [
+                0
             ]
         }
     ],
@@ -55,70 +70,104 @@
     "images" : [
         {
             "mimeType" : "image/png",
-            "name" : "skeleton_texture",
-            "uri" : "skeleton_texture.png"
+            "name" : "ranger_texture",
+            "uri" : "ranger_texture.png"
         }
     ],
     "accessors" : [
         {
             "bufferView" : 0,
             "componentType" : 5126,
-            "count" : 73,
+            "count" : 802,
             "max" : [
-                0.058673419058322906,
-                0.36561787128448486,
-                0.06774820387363434
+                0.12819603085517883,
+                0.07779941707849503,
+                0.9918521642684937
             ],
             "min" : [
-                -0.05866653844714165,
-                -0.38292860984802246,
-                -0.03387811779975891
+                -0.36619606614112854,
+                -0.07779943197965622,
+                -0.9918521642684937
             ],
             "type" : "VEC3"
         },
         {
             "bufferView" : 1,
             "componentType" : 5126,
-            "count" : 73,
+            "count" : 802,
             "type" : "VEC2"
         },
         {
             "bufferView" : 2,
             "componentType" : 5126,
-            "count" : 73,
+            "count" : 802,
             "type" : "VEC3"
         },
         {
             "bufferView" : 3,
             "componentType" : 5123,
-            "count" : 156,
+            "count" : 2052,
             "type" : "SCALAR"
+        },
+        {
+            "bufferView" : 4,
+            "componentType" : 5126,
+            "count" : 802,
+            "max" : [
+                -0.0004337318241596222,
+                0.001040344126522541,
+                0.14671479165554047
+            ],
+            "min" : [
+                -0.5072237253189087,
+                -0.0010403292253613472,
+                -0.14671340584754944
+            ],
+            "type" : "VEC3"
+        },
+        {
+            "bufferView" : 5,
+            "componentType" : 5126,
+            "count" : 802,
+            "type" : "VEC3"
         }
     ],
     "bufferViews" : [
         {
             "buffer" : 0,
-            "byteLength" : 876,
+            "byteLength" : 9624,
             "byteOffset" : 0,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 584,
-            "byteOffset" : 876,
+            "byteLength" : 6416,
+            "byteOffset" : 9624,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 876,
-            "byteOffset" : 1460,
+            "byteLength" : 9624,
+            "byteOffset" : 16040,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 312,
-            "byteOffset" : 2336,
+            "byteLength" : 4104,
+            "byteOffset" : 25664,
             "target" : 34963
+        },
+        {
+            "buffer" : 0,
+            "byteLength" : 9624,
+            "byteOffset" : 29768,
+            "target" : 34962
+        },
+        {
+            "buffer" : 0,
+            "byteLength" : 9624,
+            "byteOffset" : 39392,
+            "target" : 34962
         }
     ],
     "samplers" : [
@@ -129,8 +178,8 @@
     ],
     "buffers" : [
         {
-            "byteLength" : 2648,
-            "uri" : "Skeleton_Arrow.bin"
+            "byteLength" : 49016,
+            "uri" : "bow_withString.bin"
         }
     ]
 }

@@ -52,7 +52,7 @@ window.vigil = async (style = 'weapon', limit = 600) => {
     } else if (vigil.phase === 'open') go(hero.pos.z > 4 && Math.abs(hero.pos.x) < 4 ? 5 : hero.pos.z > -6 ? 4 : 0, hero.pos.z > -6 ? hero.pos.z - 4 : hero.pos.z > -19 && Math.abs(hero.pos.x) > 1 ? -19 : -34);
     else if (w.manned) {
       crewed += dt;
-      const targets = up.filter((s) => to(s, w) > 8 && to(s, w) < 45);
+      const targets = up.filter((s) => to(s, w) > 11 && to(s, w) < 45);
       // The thickest crowd, a bit ahead of where it is, aimed about as fast as a hand
       let best = null, score = -1;
       for (const s of targets) {
@@ -70,7 +70,7 @@ window.vigil = async (style = 'weapon', limit = 600) => {
         mouse.down = aimWait > 0.35 && !(w.charge > 0 && w.range > d - 1 && Math.abs(off) < 0.12);
         if (!mouse.down && w.charge > 0) aimWait = 0;
       }
-      if ((style === 'weapon' && atFlame.length > 1) || (style === 'all' && (atFlame.length > 1 || (mages.length && bow.arrows > 3))) || (style !== 'camp' && !best && up.some((s) => to(s) < 8)) || w.hp < 30) pressed.add('KeyE');
+      if ((style === 'weapon' && atFlame.length > 1) || (style === 'all' && (atFlame.length > 1 || (mages.length && bow.arrows > 3))) || (style !== 'camp' && !best && up.some((s) => to(s) < 12)) || w.hp < 30) pressed.add('KeyE');
     } else {
       const near = up.filter((o) => to(o) < 6).sort((a, b) => to(a) - to(b));
       const foes = style === 'sword' || style === 'both' ? [...up].sort((a, b) => to(a, { x: 0, z: 0 }) + to(a) * 0.5 - to(b, { x: 0, z: 0 }) - to(b) * 0.5) : atFlame.length ? atFlame : near;

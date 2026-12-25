@@ -57,24 +57,35 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
   light.layers.enable(FOG_LAYER);
   scene.add(light);
 
-  /** Turns a bone so that the next one lies in that direction. */
+  /** KayKit holds the bow in the left hand. Mirrored it is on the side where the camera sees it. Legs and hips are left to run. */
+  const ranged = (await loadGltf('rig/Rig_Medium_CombatRanged.glb')).animations as THREE.AnimationClip[];
+  const bowPose = (name: string) => {
+    const clip = ranged.find((a) => a.name === name)!;
+    const parts = clip.tracks.flatMap((track) => {
+      const [bone, what] = track.name.split('.');
+      if (what !== 'quaternion' || !/^(spine|chest|head|(upperarm|lowerarm|wrist|hand)[lr])$/.test(bone)) return [];
+      const other = /(arm|wrist|hand)[lr]$/.test(bone) ? bone.slice(0, -1) + (bone.endsWith('l') ? 'r' : 'l') : bone;
+      return [{ bone: model.getObjectByName(other)!, at: (track as any).createInterpolant() }];
+    });
+    return (part: number, weight: number) => {
+      for (const p of parts) {
+        const [x, y, z, w] = p.at.evaluate(part * clip.duration);
+        p.bone.quaternion.slerp(turned.set(x, -y, -z, w), weight);
+      }
+    };
+  };
   const turned = new THREE.Quaternion();
   const parentTurn = new THREE.Quaternion();
-  const bonePos = new THREE.Vector3();
-  const nextPos = new THREE.Vector3();
-  const pointBone = (name: string, next: string, dir: THREE.Vector3, weight: number) => {
-    const bone = model.getObjectByName(name)!;
-    bone.getWorldPosition(bonePos);
-    model.getObjectByName(next)!.getWorldPosition(nextPos).sub(bonePos).normalize();
-    turned.setFromUnitVectors(nextPos, dir);
-    const want = turned.multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
-    bone.parent!.getWorldQuaternion(parentTurn).invert();
-    bone.quaternion.slerp(parentTurn.multiply(want), weight);
-    bone.updateMatrixWorld(true);
-  };
+  const drawPose = bowPose('Ranged_Bow_Draw');
+  const releasePose = bowPose('Ranged_Bow_Release');
+  const bone = (name: string) => model.getObjectByName(name)!;
+  const [spine, shoulder, bowHand, pullHand] = [bone('spine'), bone('upperarmr'), bone('handslotr'), bone('handslotl')];
+  const [pullShoulder, pullElbow] = [bone('upperarml'), bone('lowerarml')];
+  const nock = new THREE.Vector3();
   const aimDir = new THREE.Vector3(0, 0, 1);
   const side = new THREE.Vector3();
   const armDir = new THREE.Vector3();
+  const spot = new THREE.Vector3();
   const upright = new THREE.Vector3(0, 1, 0);
   const basis = new THREE.Matrix4();
   let raise = 0; // How far up the bow is
@@ -82,23 +93,40 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
     bow.group.visible = hero.hasBow && !hero.dead && !hero.seat;
     sword.visible = !hero.hasBow || !!hero.seat;
     lantern.visible = !bow.group.visible;
-    const isAiming = bow.group.visible && bow.isDrawing;
-    raise += ((isAiming ? 1 : 0) - raise) * damp(isAiming ? 16 : 7, dt);
+    const isUpNow = bow.group.visible && (bow.isDrawing || bow.after > 0);
+    raise += ((isUpNow ? 1 : 0) - raise) * damp(isUpNow ? 16 : 7, dt);
     if (!bow.group.visible) return;
-    aimDir.set(aim.x - pos.x, aim.y - pos.y - 1.15, aim.z - pos.z).normalize();
-    side.crossVectors(upright, aimDir).normalize(); // To the left
-    // The right arm holds it out, on the side where the camera sees it, and the left one pulls back
-    pointBone('upperarmr', 'lowerarmr', armDir.copy(aimDir).addScaledVector(side, -0.55).addScaledVector(upright, 0.15).normalize(), raise);
-    pointBone('lowerarmr', 'wristr', armDir.copy(aimDir).addScaledVector(side, -0.35).normalize(), raise);
-    pointBone('upperarml', 'lowerarml', armDir.copy(side).multiplyScalar(0.7).addScaledVector(aimDir, 0.9 - bow.draw * 1.1).addScaledVector(upright, 0.15).normalize(), raise);
-    pointBone('lowerarml', 'wristl', armDir.copy(side).multiplyScalar(-0.75).addScaledVector(aimDir, 0.9 - bow.draw * 0.35).normalize(), raise);
-    model.getObjectByName('handslotr')!.getWorldPosition(bow.group.position);
+    if (raise > 0.01) {
+      if (bow.isDrawing) drawPose(bow.draw, raise);
+      else releasePose(clamp(1 - bow.after / BOW.after, 0, 1) * 0.35, raise);
+      model.updateMatrixWorld(true);
+      // The whole upper body turns, so that the arm with the bow points where one aims, and a bit out from behind the head
+      shoulder.getWorldPosition(spot);
+      aimDir.copy(aim).sub(spot).normalize();
+      bowHand.getWorldPosition(armDir).sub(spot).normalize();
+      spot.copy(aimDir).addScaledVector(side.crossVectors(upright, aimDir).normalize(), -0.5).normalize();
+      const want = new THREE.Quaternion().setFromUnitVectors(armDir, spot).multiply(spine.getWorldQuaternion(turned));
+      spine.quaternion.slerp(spine.parent!.getWorldQuaternion(parentTurn).invert().multiply(want), bow.isDrawing ? raise * Math.min(1, bow.draw * 2) : raise);
+      model.updateMatrixWorld(true);
+    }
+    bowHand.getWorldPosition(bow.group.position);
     // Upright on the way to the shot, leaning when it is only carried
-    const lean = (1 - raise) * 0.9;
     armDir.set(Math.sin(hero.yaw), -0.35, Math.cos(hero.yaw)).lerp(aimDir, raise).normalize();
     side.crossVectors(upright, armDir).normalize();
-    basis.makeBasis(side, bonePos.crossVectors(armDir, side), armDir);
-    bow.group.quaternion.setFromRotationMatrix(basis).multiply(turned.setFromAxisAngle(nextPos.set(0, 0, 1), -lean - raise * 0.2));
+    basis.makeBasis(side, spot.crossVectors(armDir, side), armDir);
+    bow.group.quaternion.setFromRotationMatrix(basis).multiply(turned.setFromAxisAngle(spot.set(0, 0, 1), -(1 - raise) * 0.9 - raise * 0.4));
+    bow.group.updateMatrixWorld(true);
+    // The other hand keeps hold of the string
+    if (bow.string(nock)) {
+      for (let i = 0; i < 6; i++) {
+        const joint = i % 2 ? pullShoulder : pullElbow;
+        joint.getWorldPosition(spot);
+        pullHand.getWorldPosition(armDir).sub(spot).normalize();
+        const want = new THREE.Quaternion().setFromUnitVectors(armDir, side.copy(nock).sub(spot).normalize()).multiply(joint.getWorldQuaternion(turned));
+        joint.quaternion.slerp(joint.parent!.getWorldQuaternion(parentTurn).invert().multiply(want), raise);
+        joint.updateMatrixWorld(true);
+      }
+    }
   };
 
   const mixer = new THREE.AnimationMixer(model);
@@ -238,7 +266,7 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
           const grip = damp(HERO.accel, dt);
           vel.x += (wx * pace - vel.x) * grip;
           vel.z += (wz * pace - vel.z) * grip;
-          if (bow.isDrawing) hero.yaw += angleDiff(camYaw + 0.15, hero.yaw) * damp(18, dt);
+          if (bow.isDrawing || bow.after > 0) hero.yaw += angleDiff(camYaw + (w > 0.1 ? 0.15 : 0.6), hero.yaw) * damp(18, dt);
           else if (w > 0.1 && hero.swing <= 0 && !hero.dead) hero.yaw += angleDiff(Math.atan2(wx, wz), hero.yaw) * damp(HERO.turn, dt);
         }
         hero.stagger -= dt;
@@ -330,6 +358,8 @@ export async function createHero(scene: THREE.Scene, nav: Nav, horde: Horde, fx:
       group.updateMatrixWorld(true);
       holdBow(dt, intent.aim);
       bulb.getWorldPosition(lamp);
+      // With the bow the lantern is put away, and the hand that pulls comes too close to the face
+      if (bow.group.visible) lamp.set(pos.x + Math.sin(hero.yaw) * 0.6, pos.y + 0.9, pos.z + Math.cos(hero.yaw) * 0.6);
       // A bit away from the body, so that the light reaches the face and what comes towards it
       light.position.set(lamp.x + Math.sin(hero.yaw) * 0.6, Math.max(lamp.y, pos.y + 1) + 0.45, lamp.z + Math.cos(hero.yaw) * 0.6);
       light.intensity = (17 + Math.sin(clock * 11) * 1.2 + Math.sin(clock * 17.3) * 1.2) * (hero.dead ? 0.35 : 1);

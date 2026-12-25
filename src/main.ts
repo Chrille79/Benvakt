@@ -361,7 +361,7 @@ async function main() {
       const cp = Math.cos(view.pitch);
       zoom += ((bow.isDrawing ? 1 : 0) - zoom) * damp(9, dt);
       const back = 6.7 - zoom * 2.1;
-      goal.set(hero.pos.x - s * cp * back - c * 0.85, hero.pos.y + 2.35 - Math.sin(view.pitch) * back, hero.pos.z - c * cp * back + s * 0.85);
+      goal.set(hero.pos.x - s * cp * back - c * (0.85 + zoom * 0.4), hero.pos.y + 2.35 - Math.sin(view.pitch) * back, hero.pos.z - c * cp * back + s * (0.85 + zoom * 0.4));
       look.set(goal.x + s * cp * 20, goal.y + Math.sin(view.pitch) * 20, goal.z + c * cp * 20);
       fov = 62 - zoom * 9 + (hero.dodge > 0 ? 6 : 0) + clamp(Math.hypot(hero.vel.x, hero.vel.z) - 6, 0, 3);
       if (phase === 'won') {

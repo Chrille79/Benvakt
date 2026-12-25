@@ -32,6 +32,7 @@ export const BOW = {
   arrows: 12,
   every: 2.4, // Seconds until there is one more
   time: 0.6, // To pull it all the way
+  after: 0.32, // The arms stay up this long
   wait: 0.25, // Until the next arrow is on the string
   damage: 3,
   quick: 1, // When it isn't pulled all the way

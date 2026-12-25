@@ -4,7 +4,7 @@ const FILES = [
   'impactBell_heavy_000', 'impactMetal_heavy_000', 'impactMetal_heavy_001', 'impactMetal_medium_000', 'impactPlank_medium_000', 'impactPlank_medium_001',
   'impactPlank_medium_002', 'impactPlank_medium_003', 'impactWood_light_000', 'impactWood_light_001', 'impactWood_light_002', 'impactWood_heavy_000',
   'impactWood_heavy_001', 'impactMining_000', 'impactMining_001', 'impactMining_002', 'impactPunch_heavy_000', 'impactPunch_heavy_001', 'creak1', 'creak2',
-  'metalLatch', 'metalClick', 'swing-1', 'swing-2', 'swing-3', 'swing-4',
+  'metalLatch', 'metalClick', 'swing-1', 'swing-2', 'swing-3', 'swing-4', 'bow-1', 'bow-2', 'bow-3',
 ] as const;
 type File = (typeof FILES)[number];
 const SOUNDS = {
@@ -17,6 +17,7 @@ const SOUNDS = {
   creak: ['creak1', 'creak2'],
   latch: ['metalLatch'],
   click: ['metalClick'],
+  bow: ['bow-1', 'bow-2', 'bow-3'],
   swing: ['swing-1', 'swing-2', 'swing-3', 'swing-4'],
 } satisfies Record<string, File[]>;
 export type Sound = keyof typeof SOUNDS;
