@@ -32,6 +32,7 @@ Kräver en webbläsare med WebGPU eller WebGL 2.
 - `src/layout.ts`: berget, stigen, platserna och var vapnen står
 - `src/bolts.ts`: magikernas kulor
 - `src/bow.ts`: bågen och pilarna
+- `src/cliff.ts`: bergväggen, byggd som KayKits stenar
 - `src/journey.ts`: rundan: kristallerna, de som vaktar dem, lyktorna och kyrkan
 - `src/eyes.ts`: ögonen mellan träden
 - `src/scenery.ts`, `src/night.ts`: miljön, ljuset och dimman

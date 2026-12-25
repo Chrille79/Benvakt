@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { color, float, mix, mx_noise_float, positionWorld, smoothstep as sstep, attribute, normalWorld } from 'three/tsl';
 import { loadModel, moonRim, type Model } from './assets';
+import { createCliff } from './cliff';
 import { along, CHURCH, CRYPT, EDGE, edgeDistance, heightAt, inYard, isInner, MOON_DIR, pathDistance, pointOn, START, TRAIL, VILLAGE, WEAPON_SPOTS, WORLD_RADIUS, YARD } from './layout';
 import type { Collider, Nav } from './nav';
 import { seeded } from './util';
@@ -71,13 +72,6 @@ const SPECS: Record<string, Spec> = {
   grass_B: { file: f('Grass_1_C_Singlesided'), shadow: false },
   rock: { file: f('Rock_3_N'), r: 0.9 },
   rock_B: { file: f('Rock_3_G'), r: 0.7 },
-  // The same kind of stones, but big: the edge of the height is stacked of them
-  cliff_M: { file: f('Rock_3_M') },
-  cliff_N: { file: f('Rock_3_N') },
-  cliff_O: { file: f('Rock_3_O') },
-  cliff_P: { file: f('Rock_3_P') },
-  cliff_Q: { file: f('Rock_3_Q') },
-  cliff_R: { file: f('Rock_3_R') },
   church: { file: 'medieval/building_church_blue.gltf' },
   home_A: { file: 'medieval/building_home_A_blue.gltf' },
   home_B: { file: 'medieval/building_home_B_blue.gltf' },
@@ -192,29 +186,15 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
     return lamp;
   };
 
-  // The edge of the height, stacked of stones
-  const cliff = ['cliff_M', 'cliff_N', 'cliff_O', 'cliff_P', 'cliff_Q', 'cliff_R'];
+  // The edge of the height, and stones that have fallen from it
+  scene.add(createCliff(models.rock, random));
   const edgeLong = along(0, 0, EDGE).long;
   for (let d = 0; d < edgeLong; d += 2.5) {
     const p = pointOn(EDGE, d);
     // Inwards is to the right of the way it goes
     const inX = -p.dz;
     const inZ = p.dx;
-    const foot = heightAt(p.x - inX * 1.5, p.z - inZ * 1.5);
-    const top = Math.max(heightAt(p.x + inX * 4, p.z + inZ * 4), foot + 3.4);
-    // It gets lower where it ends, so that one sees that there is a way in
-    const end = Math.min(1, (edgeLong - d) / 12);
-    const rows = Math.max(1, Math.round((top - foot) / 2.7));
-    for (let k = 0; k < rows; k++) {
-      const part = rows > 1 ? k / (rows - 1) : 0;
-      const o = -0.9 + part * 2 + random(-0.5, 0.5);
-      const slide = random(-0.7, 0.7) + (k % 2 ? 1.25 : 0);
-      const x = p.x + inX * o + p.dx * slide;
-      const z = p.z + inZ * o + p.dz * slide;
-      place(cliff[Math.floor(random(0, 6))], x, z, random(0, 6.28), random(1.15, 1.55) * (0.55 + 0.45 * end), 0, random(-0.2, 0.2), foot + 1.1 + (top - foot - 1.6) * part * end);
-    }
-    // Loose ones that have fallen down
-    if (random() < 0.45) {
+    if (random() < 0.25) {
       const o = random(3.4, 5.5);
       const x = p.x - inX * o;
       const z = p.z - inZ * o;
@@ -226,7 +206,7 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   }
   for (let d = 0; d < edgeLong; d += 1.3) {
     const p = pointOn(EDGE, d);
-    nav.add(p.x, p.z, Math.min(2.5, 1 + (edgeLong - d) * 0.3));
+    nav.add(p.x, p.z, Math.min(2.9, 1 + (edgeLong - d) * 0.3));
   }
 
   // The fence, with a gate on every side
