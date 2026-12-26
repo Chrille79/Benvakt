@@ -24,13 +24,13 @@ Kräver en webbläsare med WebGPU eller WebGL 2.
 | --- | --- |
 | Klick, eller 0–9 | Ta över ett vapen, eller bygg på en tom plats |
 | Högerklick uppifrån | Uppgradera eller riv ett vapen |
-| U | Uppgradera vapnet du styr eller pekar på |
+| U | Uppgradera vapnet du styr eller pekar på: snabbare eller tåligare |
 | Dra, eller W A S D | Flytta bilden uppifrån |
 | Mushjul | Zooma uppifrån. Mellanslag visar hela fältet igen |
 | Mus | Sikta. Upp och ner styr längden på katapulter och haubits |
 | Vänsterklick | Skjut |
 | Skift | Håll andan i kikarsiktet |
-| Högerknapp | Se bredare än kikarsiktet |
+| Högerknapp, håll in | Krypskyttens kikarsikte |
 | Mellanslag, E eller Esc | Upp igen och se hela fältet |
 | Esc uppifrån | Paus |
 
@@ -53,4 +53,4 @@ Kräver en webbläsare med WebGPU eller WebGL 2.
 ## Tack till
 
 Modeller: Kay Lousberg (KayKit: Skeletons, Halloween Bits, Forest Nature, Adventurers, Character Animations, Medieval
-Hexagon), CC0. Ljud: Kenney, CC0. Licenserna ligger bredvid filerna. Haubitsen och kulsprutan är byggda i kod.
+Hexagon), CC0. Ljud: Kenney, CC0, utom armborstet, som får spridas fritt. Licenserna ligger bredvid filerna. Haubitsen och kulsprutan är byggda i kod.

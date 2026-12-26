@@ -7,11 +7,20 @@ import { heightAt, WEAPON_SPOTS } from './layout';
 import type { Collider, Nav } from './nav';
 import type { Night } from './night';
 import type { Scenery } from './scenery';
-import { ALONE, CREW, GRAVITY, LEVELS, MEND, START, WEAPONS, type WeaponDef, type WeaponKind } from './tuning';
+import { ALONE, CREW, GRAVITY, LEVELS, MEND, START, WEAPONS, WAYS, type Way, type WeaponDef, type WeaponKind } from './tuning';
 import { angleDiff, clamp, damp, rand } from './util';
 import { createCatapult, createGatling, createHowitzer, type WeaponModel } from './weaponModels';
 
 const ANGLE = { catapult: 0.78, howitzer: 1.02 }; // Radians above the horizon
+
+/** What a weapon can do after its upgrades. `pace` is how much of the time between shots is left. */
+function defOf(kind: WeaponKind, ways: Way[]) {
+  const def: WeaponDef = WEAPONS[kind];
+  const l = LEVELS[ways.length];
+  const all = (what: 'reload' | 'hp' | 'mend') => ways.reduce((sum, way) => sum * WAYS[way][what], 1);
+  const pace = all('reload');
+  return { ...def, pace, mend: all('mend'), hp: def.hp * all('hp'), reload: def.reload * pace, maxRange: def.maxRange * l.reach, blast: def.blast * l.blast, damage: def.damage * l.damage };
+}
 
 export interface Weapon {
   kind: WeaponKind;
@@ -19,9 +28,10 @@ export interface Weapon {
   /** An empty place is a weapon that is not built, without hp. */
   built: boolean;
   level: number;
+  ways: Way[]; // What each upgrade was
   spent: number; // Souls that went into it
   big: boolean;
-  def: WeaponDef; // What it can do at its level
+  def: ReturnType<typeof defOf>; // What it can do at its level
   models: Record<WeaponKind, WeaponModel>;
   model: WeaponModel;
   x: number;
@@ -65,20 +75,13 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
       scene.add(model.group);
     }
     list.push({
-      kind: 'catapult', name: WEAPONS.catapult.the, built: false, level: 1, spent: 0, big: spot.big, def: WEAPONS.catapult, models, model: models.catapult,
+      kind: 'catapult', name: WEAPONS.catapult.the, built: false, level: 1, ways: [], spent: 0, big: spot.big, def: defOf('catapult', []), models, model: models.catapult,
       x: spot.x, z: spot.z, y: heightAt(spot.x, spot.z), yaw: spot.yaw, pitch: 0, range: 20, hp: 0, mending: 0, siege: 0,
       cooldown: 0, heat: 0, jammed: false, recoil: 0, recoilSpeed: 0, hop: 0, spin: 0, arm: 0, manned: false, target: null, think: 0,
       collider: nav.add(spot.x, spot.z, 1.35), hurtFlash: 0,
     });
     list[list.length - 1].collider.off = true;
   }
-  /** What a weapon can do at a level. */
-  const defOf = (kind: WeaponKind, level: number): WeaponDef => {
-    const def = WEAPONS[kind];
-    const l = LEVELS[level - 1];
-    return { ...def, hp: def.hp * l.hp, reload: def.reload * l.reload, maxRange: def.maxRange * l.reach, blast: def.blast * l.blast, damage: def.damage * l.damage };
-  };
-
   // ------------------------------------------------------------ Where it will land
   const ready = uniform(1);
   const ringMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending });
@@ -179,7 +182,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
   const fire = (w: Weapon, range: number, yaw: number) => {
     const def = w.def;
     if (w.cooldown > 0 || w.hp <= 0) return false;
-    w.cooldown = w.manned ? def.reload : ALONE.reload[w.kind] * LEVELS[w.level - 1].reload;
+    w.cooldown = w.manned ? def.reload : ALONE.reload[w.kind] * def.pace;
     if (w.kind === 'howitzer') {
       launch(w, range, yaw);
       muzzleOf(w, from);
@@ -207,7 +210,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
   /** One bullet. It stops at the first skeleton in the way. */
   const shootBullet = (w: Weapon) => {
     const def = w.def;
-    w.cooldown = w.manned ? def.reload : ALONE.reload.gatling * LEVELS[w.level - 1].reload;
+    w.cooldown = w.manned ? def.reload : ALONE.reload.gatling * def.pace;
     muzzleOf(w, from);
     const yaw = w.yaw + (w.manned ? rand(-0.016, 0.016) : rand(-ALONE.spread, ALONE.spread));
     const pitch = w.pitch + rand(-0.011, 0.011);
@@ -247,7 +250,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     night.flash(from.x, from.y, from.z, 46, 0xffb050, 26);
     audio.shot(w.x, w.z);
     w.recoilSpeed = 2.6;
-    w.heat += 0.027;
+    w.heat += 0.027 * w.def.pace; // A faster one gets no hotter
     if (w.heat >= 1) {
       w.jammed = true;
       audio.play('latch', w.x, w.z, 1, 0.7);
@@ -283,7 +286,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
       audio.play('metal', w.x, w.z, 0.6, 0.8, 0.12);
       if (w.hp > 0) return;
       w.hp = 0;
-      w.mending = MEND;
+      w.mending = MEND * w.def.mend;
       audio.play('wood', w.x, w.z, 1, 0.6);
       fx.rubble('wood', w.x, w.y, w.z, 0.5, w.x - 1, w.z);
       hooks.onBroken(w);
@@ -296,12 +299,13 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
       w.hop = 0.5;
       audio.play('latch', w.x, w.z, 0.9, 1);
     },
-    build(w: Weapon, kind: WeaponKind, level = 1) {
+    build(w: Weapon, kind: WeaponKind, ways: Way[] = []) {
       for (const model of Object.values(w.models)) model.group.visible = false;
-      const def = defOf(kind, level);
+      const def = defOf(kind, ways);
+      const level = ways.length + 1;
       const isNew = !w.built;
       if (isNew) Object.assign(w, { spent: 0, range: def.minRange + 12, cooldown: 1, heat: 0, jammed: false, pitch: 0, target: null, arm: 0, spin: 0 });
-      Object.assign(w, { kind, name: def.the, built: true, level, def, model: w.models[kind], hp: def.hp, mending: 0, hop: 1 });
+      Object.assign(w, { kind, name: def.the, built: true, level, ways, def, model: w.models[kind], hp: def.hp, mending: 0, hop: 1 });
       w.spent += Math.round(WEAPONS[kind].cost * LEVELS[level - 1].price);
       w.model.group.visible = true;
       w.model.group.scale.setScalar(1 + (level - 1) * 0.08);
@@ -312,7 +316,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     remove(w: Weapon) {
       w.model.group.visible = false;
       w.collider.off = true;
-      Object.assign(w, { built: false, hp: 0, level: 1, spent: 0, mending: 0, manned: false });
+      Object.assign(w, { built: false, hp: 0, level: 1, ways: [], spent: 0, mending: 0, manned: false });
       nav.changed();
     },
     reset() {
@@ -326,7 +330,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     },
     /** Rings on the ground that show how far one reaches, and how close. */
     reach(w: Weapon | null, kind: WeaponKind = 'catapult', level = 1) {
-      const def = w && defOf(kind, level);
+      const def = w && { minRange: WEAPONS[kind].minRange, maxRange: WEAPONS[kind].maxRange * LEVELS[level - 1].reach };
       for (const [mesh, far] of [[outer, def?.maxRange], [inner, def?.minRange]] as const) {
         mesh.visible = !!w && !!far;
         if (!w || !far) continue;

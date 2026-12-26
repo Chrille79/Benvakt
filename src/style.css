@@ -54,6 +54,7 @@ html, body { height: 100%; overflow: hidden; background: #05070f; color: #e9eefc
 #scope u { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: #ff5a3c; box-shadow: 0 0 8px #ff5a3c; opacity: .25; }
 #scope[data-ready='true'] u { opacity: 1; }
 #menu { overflow: auto; }
+#build { position: fixed; right: 14px; bottom: 10px; font-size: 13px; opacity: .7; }
 #map { position: absolute; left: 16px; top: 16px; width: 176px; height: 194px; border-radius: 12px; background: #0a0f1eb8; }
 .card[data-state='empty'] { border-style: dashed; border-color: #8fd8ff55; background: #0a0f1e80; color: #a9cfe6; }
 .card[data-state='empty'] i { visibility: hidden; }
@@ -62,8 +63,9 @@ html, body { height: 100%; overflow: hidden; background: #05070f; color: #e9eefc
 #souls { position: absolute; left: calc(50% + 212px); top: 18px; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 12px; background: #0a0f1ea0; color: #bfeaff; }
 #souls i { width: 13px; height: 13px; border-radius: 50%; background: #8fdcff; box-shadow: 0 0 12px 3px #4db8ff; }
 #souls b { display: inline-block; min-width: 1.6em; font-size: 24px; text-align: center; }
-#shop { position: absolute; width: 268px; padding: 9px; border: 2px solid #8fd8ff66; border-radius: 13px; background: #0a1122f0; pointer-events: auto; }
+#shop { position: absolute; z-index: 3; width: 268px; padding: 9px; border: 2px solid #8fd8ff66; border-radius: 13px; background: #0a1122f0; pointer-events: auto; }
 #shop > b { display: block; margin: 0 4px 6px; color: #bfeaff; }
+#shop > small { margin: 0 4px 8px; }
 #shop button { display: flex; align-items: center; gap: 9px; width: 100%; margin-top: 5px; padding: 6px 8px; border: 0; border-radius: 8px; background: #1b2a45; color: inherit; font: inherit; line-height: 1.2; text-align: left; cursor: pointer; }
 #shop button:hover { background: #2b4470; }
 #shop button[data-poor] { opacity: .45; }

@@ -92,8 +92,12 @@ export async function createSniper(scene: THREE.Scene, horde: Horde, fx: Fx, aud
     from.y -= 0.25;
     fx.tracer(from, end);
     night.flash(from.x, from.y, from.z, 20, 0xffc890, 20);
-    audio.play('bow', x, z, 1, 0.7, 0);
-    audio.play('wood', x, z, 0.5, 1.5, 0);
+    audio.play('crossbow', x, z, 1.5, 1, 0);
+    // The hit comes a moment later. Whoever aims hears it however far away it is
+    if (far > 0) {
+      const at = sniper.manned ? { x, z } : hits[0].s;
+      audio.play('bolt', at.x, at.z, 1, 1, 0, 0.07 + far / 450);
+    }
     sniper.wait = sniper.manned ? SNIPER.reload : SNIPER.alone.reload;
     sniper.kick = 1;
     onShot(killed, far, sniper.manned);

@@ -62,12 +62,18 @@ export const WEAPONS: Record<WeaponKind, WeaponDef> = {
   howitzer: { name: 'Haubits', the: 'Haubitsen', about: 'Når nästan hela fältet, men inte nära', cost: 160, hp: 260, reload: 5, minRange: 46, maxRange: 102, blast: 7.5, damage: 14 },
   gatling: { name: 'Kulspruta', the: 'Kulsprutan', about: 'Snabb, på nära håll', cost: 70, hp: 170, reload: 0.062, minRange: 0, maxRange: 36, blast: 0, damage: 1 },
 };
-/** What every level is times the first. The price is times what the weapon costs. */
+/** What every level is times the first, whichever way one chose. The price is times what the weapon costs. */
 export const LEVELS = [
-  { price: 1, hp: 1, reload: 1, damage: 1, reach: 1, blast: 1 },
-  { price: 0.8, hp: 1.4, reload: 0.8, damage: 1.5, reach: 1.08, blast: 1.1 },
-  { price: 1.3, hp: 1.9, reload: 0.64, damage: 2, reach: 1.16, blast: 1.2 },
+  { price: 1, damage: 1, reach: 1, blast: 1 },
+  { price: 0.8, damage: 1.5, reach: 1.08, blast: 1.1 },
+  { price: 1.3, damage: 2, reach: 1.16, blast: 1.2 },
 ];
+/** Every upgrade goes one of two ways, and the same way twice counts twice. `mend` is how long a broken one takes. */
+export type Way = 'fast' | 'tough';
+export const WAYS: Record<Way, { name: string; about: string; mark: string; reload: number; hp: number; mend: number }> = {
+  fast: { name: 'Snabbare', about: 'Skjuter en halv gång oftare', mark: '»', reload: 0.66, hp: 1, mend: 1 },
+  tough: { name: 'Tåligare', about: 'Tål dubbelt så mycket och lagas fortare', mark: '◆', reload: 1, hp: 2, mend: 0.6 },
+};
 /** What one has when the night begins. `spot` counts from 0. */
 export const START: { souls: number; weapons: { spot: number; kind: WeaponKind }[] } = { souls: 90, weapons: [{ spot: 1, kind: 'catapult' }, { spot: 4, kind: 'gatling' }] };
 /** How much a fallen one is worth, and how much of the price comes back when a weapon is taken down. */
@@ -92,7 +98,7 @@ export const SNIPER = {
   reach: 125,
   width: 0.5, // Metres beside somebody that still hit
   fov: 17,
-  wide: 44, // Beside the scope, with the right button
+  wide: 44, // Without the scope, which is there while the right button is held
   sway: 0.0075,
   breath: 3, // Seconds one can hold it
   alone: { reload: 4, hits: 0.65, reach: 62 },

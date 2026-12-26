@@ -4,7 +4,8 @@
 // `slow` is how many seconds it stays at least.
 // `skill` is how well it aims: 1 is about as good as somebody who has played a few times.
 // `buys` is what it does with its souls: 'plan' builds first and then upgrades, 'wide' only builds, and 'none' saves them.
-window.night = async (style = 'switch', skill = 1, slow = 4, buys = 'plan') => {
+// `way` is how it upgrades: 'fast', 'tough' or one of each with 'mix'.
+window.night = async (style = 'switch', skill = 1, slow = 4, buys = 'plan', way = 'mix') => {
   const g = window.game;
   g.loop(false);
   g.begin();
@@ -44,7 +45,7 @@ window.night = async (style = 'switch', skill = 1, slow = 4, buys = 'plan') => {
     if (plan.length && i % 45 === 0) {
       const [k, what] = plan[0];
       const w = weapons.list[k];
-      if (typeof what === 'string' ? g.wealth >= g.priceOf(what, 1) && g.build(k, what) : w.level >= what || (w.hp > 0 && g.wealth >= g.priceOf(w.kind, what) && g.upgrade(k))) {
+      if (typeof what === 'string' ? g.wealth >= g.priceOf(what, 1) && g.build(k, what) : w.level >= what || (w.hp > 0 && g.wealth >= g.priceOf(w.kind, what) && g.upgrade(k, way === 'mix' ? (w.level === 1 ? 'fast' : 'tough') : way))) {
         plan.shift();
         bought.push(Math.round(g.clock));
       }
@@ -72,6 +73,7 @@ window.night = async (style = 'switch', skill = 1, slow = 4, buys = 'plan') => {
     const seat = g.seat;
     if (seat !== null && wait <= 0) {
       const w = weapons.list[seat];
+      mouse.right = seat === SNIPER;
       if (seat === SNIPER) {
         if (!target || target.dead || !horde.list.includes(target)) {
           const mages = up.filter((s) => s.kind === 'mage');
@@ -119,7 +121,7 @@ window.night = async (style = 'switch', skill = 1, slow = 4, buys = 'plan') => {
   }
   mouse.down = false;
   const { mine, theirs, best, switches } = g.score;
-  return `${style} ${buys}: ${g.phase} vid ${Math.round(g.clock)} s, ljus ${g.candles}, själv ${mine}, försvaret ${theirs}, bästa ${best}, byten ${switches}, trasiga ${broken.map(Math.round)} s, flest ${most}, vägar ${inside}, släckta [${lost.slice(0, 6).join(' ')}], själar ${g.score.souls} kvar ${g.wealth}, köp [${bought.join(' ')}]`;
+  return `${style} ${buys} ${way}: ${g.phase} vid ${Math.round(g.clock)} s, ljus ${g.candles}, själv ${mine}, försvaret ${theirs}, bästa ${best}, byten ${switches}, trasiga ${broken.map(Math.round)} s, flest ${most}, vägar ${inside}, släckta [${lost.slice(0, 6).join(' ')}], själar ${g.score.souls} kvar ${g.wealth}, köp [${bought.join(' ')}]`;
 };
 window.compare = async (styles = ['idle', 1, 2, 5, 7, 'switch'], times = 1, skill = 1) => {
   const out = [];

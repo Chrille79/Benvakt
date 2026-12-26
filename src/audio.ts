@@ -5,7 +5,7 @@ const FILES = [
   'impactBell_heavy_000', 'impactMetal_heavy_000', 'impactMetal_heavy_001', 'impactMetal_medium_000', 'impactPlank_medium_000', 'impactPlank_medium_001',
   'impactPlank_medium_002', 'impactPlank_medium_003', 'impactWood_light_000', 'impactWood_light_001', 'impactWood_light_002', 'impactWood_heavy_000',
   'impactWood_heavy_001', 'impactMining_000', 'impactMining_001', 'impactMining_002', 'impactPunch_heavy_000', 'impactPunch_heavy_001', 'creak1', 'creak2',
-  'metalLatch', 'metalClick', 'swing-1', 'swing-2', 'swing-3', 'swing-4', 'bow-1', 'bow-2', 'bow-3',
+  'metalLatch', 'metalClick', 'swing-1', 'swing-2', 'swing-3', 'swing-4', 'crossbow-1', 'crossbow-2', 'crossbowHit',
 ] as const;
 type File = (typeof FILES)[number];
 const SOUNDS = {
@@ -18,7 +18,8 @@ const SOUNDS = {
   creak: ['creak1', 'creak2'],
   latch: ['metalLatch'],
   click: ['metalClick'],
-  bow: ['bow-1', 'bow-2', 'bow-3'],
+  crossbow: ['crossbow-1', 'crossbow-2'],
+  bolt: ['crossbowHit'],
   swing: ['swing-1', 'swing-2', 'swing-3', 'swing-4'],
 } satisfies Record<string, File[]>;
 export type Sound = keyof typeof SOUNDS;
@@ -88,7 +89,7 @@ export function createAudio() {
 
   return {
     start, ear, music,
-    play(sound: Sound, x = ear.x, z = ear.z, volume = 0.5, rate = 1, gap = 0.035) {
+    play(sound: Sound, x = ear.x, z = ear.z, volume = 0.5, rate = 1, gap = 0.035, delay = 0) {
       if (!ctx) return;
       if (ctx.currentTime - (last.get(sound) ?? -1) < gap) return;
       last.set(sound, ctx.currentTime);
@@ -98,7 +99,7 @@ export function createAudio() {
       src.buffer = buffer;
       src.playbackRate.value = rate * rand(0.88, 1.14);
       src.connect(place(x, z, volume, 14).node);
-      src.start();
+      src.start(ctx.currentTime + delay);
     },
     boom(x: number, z: number, size: number) {
       if (!ctx) return;
