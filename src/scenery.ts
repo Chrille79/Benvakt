@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { color, float, mix, mx_noise_float, positionWorld, smoothstep as sstep, attribute, normalWorld } from 'three/tsl';
 import { loadModel, moonRim, type Model } from './assets';
-import { CHURCH, EMPTY_SPOTS, groundAt, GROVES, heightAt, HILL, inYard, MOON_DIR, offRoads, onField, pointOn, ROADS, streamAt, WEAPON_SPOTS, WORLD_RADIUS, YARD } from './layout';
+import { CHURCH, groundAt, GROVES, heightAt, HILL, inYard, MOON_DIR, offRoads, onField, pointOn, ROADS, streamAt, WEAPON_SPOTS, WORLD_RADIUS, YARD } from './layout';
 import { createCrossings } from './crossings';
 import type { Collider, Nav } from './nav';
 import { seeded } from './util';
@@ -128,7 +128,7 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   const up = new THREE.Vector3(0, 1, 0);
   const taken: { x: number; z: number; r: number }[] = [
     { x: HILL.x, z: HILL.z, r: 4 },
-    ...[...WEAPON_SPOTS, ...EMPTY_SPOTS].map((w) => ({ x: w.x, z: w.z, r: 4 })),
+    ...WEAPON_SPOTS.map((w) => ({ x: w.x, z: w.z, r: 4 })),
   ];
   const isFree = (x: number, z: number, r: number) => !taken.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + r);
 
@@ -247,7 +247,7 @@ export async function createScenery(scene: THREE.Scene, nav: Nav) {
   };
   const near = (list: { x: number; z: number }[], x: number, z: number, r: number) => list.some((p) => Math.hypot(p.x - x, p.z - z) < r);
   const isDry = (x: number, z: number, room = 5) => Math.abs(z - streamAt(x)) > room;
-  const spots = [...WEAPON_SPOTS, ...EMPTY_SPOTS];
+  const spots = WEAPON_SPOTS;
   const inGrove = (x: number, z: number) => GROVES.some((g) => Math.hypot(g.x - x, g.z - z) < g.r);
   const inWoods = (x: number, z: number) => !inYard(x, z, 3) && !onField(x, z) && !near(spots, x, z, 11) && isDry(x, z);
   /** Open ground where small things may stand. */

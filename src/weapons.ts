@@ -7,7 +7,7 @@ import { heightAt, WEAPON_SPOTS } from './layout';
 import type { Collider, Nav } from './nav';
 import type { Night } from './night';
 import type { Scenery } from './scenery';
-import { ALONE, CREW, GRAVITY, MEND, WEAPONS, type WeaponKind } from './tuning';
+import { ALONE, CREW, GRAVITY, LEVELS, MEND, START, WEAPONS, type WeaponDef, type WeaponKind } from './tuning';
 import { angleDiff, clamp, damp, rand } from './util';
 import { createCatapult, createGatling, createHowitzer, type WeaponModel } from './weaponModels';
 
@@ -16,6 +16,13 @@ const ANGLE = { catapult: 0.78, howitzer: 1.02 }; // Radians above the horizon
 export interface Weapon {
   kind: WeaponKind;
   name: string;
+  /** An empty place is a weapon that is not built, without hp. */
+  built: boolean;
+  level: number;
+  spent: number; // Souls that went into it
+  big: boolean;
+  def: WeaponDef; // What it can do at its level
+  models: Record<WeaponKind, WeaponModel>;
   model: WeaponModel;
   x: number;
   y: number;
@@ -41,7 +48,7 @@ export interface Weapon {
   hurtFlash: number;
 }
 
-interface Shot { mesh: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; kind: 'catapult' | 'howitzer'; bounces: number; age: number; crewed: boolean }
+interface Shot { mesh: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; kind: 'catapult' | 'howitzer'; bounces: number; age: number; crewed: boolean; def: WeaponDef }
 
 export interface Hooks {
   onBlast: (x: number, z: number, killed: number, size: number, isCrewed: boolean) => void;
@@ -51,15 +58,26 @@ export interface Hooks {
 export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, fx: Fx, audio: Audio, night: Night, scenery: Scenery, listener: { x: number; z: number }, hooks: Hooks) {
   const list: Weapon[] = [];
   for (const spot of WEAPON_SPOTS) {
-    const model = spot.kind === 'howitzer' ? createHowitzer() : spot.kind === 'gatling' ? createGatling() : await createCatapult();
-    scene.add(model.group);
-    const def = WEAPONS[spot.kind];
+    // All three stand ready, and only the one that is built is shown
+    const models = { howitzer: createHowitzer(), gatling: createGatling(), catapult: await createCatapult() };
+    for (const model of Object.values(models)) {
+      model.group.visible = false;
+      scene.add(model.group);
+    }
     list.push({
-      kind: spot.kind, name: spot.name, model, x: spot.x, z: spot.z, y: heightAt(spot.x, spot.z), yaw: spot.yaw, pitch: 0, range: def.minRange + 12, hp: def.hp, mending: 0, siege: 0,
+      kind: 'catapult', name: WEAPONS.catapult.the, built: false, level: 1, spent: 0, big: spot.big, def: WEAPONS.catapult, models, model: models.catapult,
+      x: spot.x, z: spot.z, y: heightAt(spot.x, spot.z), yaw: spot.yaw, pitch: 0, range: 20, hp: 0, mending: 0, siege: 0,
       cooldown: 0, heat: 0, jammed: false, recoil: 0, recoilSpeed: 0, hop: 0, spin: 0, arm: 0, manned: false, target: null, think: 0,
-      collider: nav.add(spot.x, spot.z, spot.kind === 'gatling' ? 0.95 : 1.35), hurtFlash: 0,
+      collider: nav.add(spot.x, spot.z, 1.35), hurtFlash: 0,
     });
+    list[list.length - 1].collider.off = true;
   }
+  /** What a weapon can do at a level. */
+  const defOf = (kind: WeaponKind, level: number): WeaponDef => {
+    const def = WEAPONS[kind];
+    const l = LEVELS[level - 1];
+    return { ...def, hp: def.hp * l.hp, reload: def.reload * l.reload, maxRange: def.maxRange * l.reach, blast: def.blast * l.blast, damage: def.damage * l.damage };
+  };
 
   // ------------------------------------------------------------ Where it will land
   const ready = uniform(1);
@@ -78,6 +96,15 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
   ring.visible = false;
   ring.renderOrder = 6;
   scene.add(ring);
+  const reachMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, opacity: 0.5, depthWrite: false, depthTest: false, color: 0x8fd8ff });
+  reachMaterial.fog = false;
+  const [outer, inner] = [0.985, 0.97].map((r) => {
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(r, 1, 96).rotateX(-Math.PI / 2), reachMaterial);
+    mesh.visible = false;
+    mesh.renderOrder = 6;
+    scene.add(mesh);
+    return mesh;
+  });
   const DOTS = 26;
   const dotMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, opacity: 0.55, depthWrite: false, color: 0xffc27a });
   dotMaterial.fog = false;
@@ -146,13 +173,13 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     }
     mesh.position.copy(from);
     scene.add(mesh);
-    shots.push({ mesh, pos: from.clone(), vel, kind, bounces: kind === 'catapult' ? 1 : 0, age: 0, crewed: w.manned });
+    shots.push({ mesh, pos: from.clone(), vel, kind, bounces: kind === 'catapult' ? 1 : 0, age: 0, crewed: w.manned, def: w.def });
   };
 
   const fire = (w: Weapon, range: number, yaw: number) => {
-    const def = WEAPONS[w.kind];
+    const def = w.def;
     if (w.cooldown > 0 || w.hp <= 0) return false;
-    w.cooldown = w.manned ? def.reload : ALONE.reload[w.kind];
+    w.cooldown = w.manned ? def.reload : ALONE.reload[w.kind] * LEVELS[w.level - 1].reload;
     if (w.kind === 'howitzer') {
       launch(w, range, yaw);
       muzzleOf(w, from);
@@ -179,8 +206,8 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
 
   /** One bullet. It stops at the first skeleton in the way. */
   const shootBullet = (w: Weapon) => {
-    const def = WEAPONS.gatling;
-    w.cooldown = w.manned ? def.reload : ALONE.reload.gatling;
+    const def = w.def;
+    w.cooldown = w.manned ? def.reload : ALONE.reload.gatling * LEVELS[w.level - 1].reload;
     muzzleOf(w, from);
     const yaw = w.yaw + (w.manned ? rand(-0.016, 0.016) : rand(-ALONE.spread, ALONE.spread));
     const pitch = w.pitch + rand(-0.011, 0.011);
@@ -230,7 +257,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
 
   /** What an unattended weapon shoots at: the thickest crowd, or for the machine gun the nearest. */
   const chooseTarget = (w: Weapon) => {
-    const def = WEAPONS[w.kind];
+    const def = w.def;
     let best: Skeleton | null = null;
     let bestScore = -Infinity;
     for (let i = 0; i < Math.min(40, horde.list.length); i++) {
@@ -269,13 +296,43 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
       w.hop = 0.5;
       audio.play('latch', w.x, w.z, 0.9, 1);
     },
+    build(w: Weapon, kind: WeaponKind, level = 1) {
+      for (const model of Object.values(w.models)) model.group.visible = false;
+      const def = defOf(kind, level);
+      const isNew = !w.built;
+      if (isNew) Object.assign(w, { spent: 0, range: def.minRange + 12, cooldown: 1, heat: 0, jammed: false, pitch: 0, target: null, arm: 0, spin: 0 });
+      Object.assign(w, { kind, name: def.the, built: true, level, def, model: w.models[kind], hp: def.hp, mending: 0, hop: 1 });
+      w.spent += Math.round(WEAPONS[kind].cost * LEVELS[level - 1].price);
+      w.model.group.visible = true;
+      w.model.group.scale.setScalar(1 + (level - 1) * 0.08);
+      w.collider.r = kind === 'gatling' ? 0.95 : 1.35;
+      w.collider.off = false;
+      nav.changed();
+    },
+    remove(w: Weapon) {
+      w.model.group.visible = false;
+      w.collider.off = true;
+      Object.assign(w, { built: false, hp: 0, level: 1, spent: 0, mending: 0, manned: false });
+      nav.changed();
+    },
     reset() {
       list.forEach((w, i) => {
-        const def = WEAPONS[w.kind];
-        Object.assign(w, { hp: def.hp, mending: 0, siege: 0, cooldown: 0, heat: 0, jammed: false, manned: false, yaw: WEAPON_SPOTS[i].yaw, pitch: 0 });
+        weapons.remove(w);
+        Object.assign(w, { siege: 0, yaw: WEAPON_SPOTS[i].yaw });
       });
+      for (const s of START.weapons) weapons.build(list[s.spot], s.kind);
       for (const s of shots) scene.remove(s.mesh);
       shots.length = 0;
+    },
+    /** Rings on the ground that show how far one reaches, and how close. */
+    reach(w: Weapon | null, kind: WeaponKind = 'catapult', level = 1) {
+      const def = w && defOf(kind, level);
+      for (const [mesh, far] of [[outer, def?.maxRange], [inner, def?.minRange]] as const) {
+        mesh.visible = !!w && !!far;
+        if (!w || !far) continue;
+        mesh.position.set(w.x, w.y + 0.6, w.z);
+        mesh.scale.set(far, 1, far);
+      }
     },
     /** Controls for whoever stands at it. */
     control(w: Weapon, dt: number, turn: number, tilt: number, trigger: boolean) {
@@ -292,14 +349,15 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
         }
         return;
       }
-      const def = WEAPONS[w.kind];
+      const def = w.def;
       // Up and down with the mouse is further away and closer
       w.range = clamp(w.range * Math.exp(tilt * 2.1), def.minRange, def.maxRange);
       if (trigger) fire(w, w.range, w.yaw);
     },
     update(dt: number) {
       for (const w of list) {
-        const def = WEAPONS[w.kind];
+        if (!w.built) continue;
+        const def = w.def;
         w.cooldown = Math.max(-0.05, w.cooldown - dt);
         w.hurtFlash = Math.max(0, w.hurtFlash - dt * 4);
         if (w.hp <= 0 && !w.siege && (w.mending -= dt) <= 0) {
@@ -386,7 +444,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
           if (Math.random() < 0.5) fx.puff({ x: s.pos.x, y: s.pos.y, z: s.pos.z, size: 0.5, grow: 1.2, life: 1, r: 0.09, g: 0.08, b: 0.08, alpha: 0.35 });
         }
         if (s.pos.y > heightAt(s.pos.x, s.pos.z) + 0.1 && s.age < 9) continue;
-        const def = WEAPONS[s.kind];
+        const def = s.def;
         const first = s.bounces === def_bounces(s.kind);
         explode(s.pos.x, s.pos.z, def.blast * (first ? 1 : 0.75) * (s.crewed ? CREW.blast : 1), def.damage * (first ? 1 : 0.7), s.crewed);
         if (s.bounces > 0) {
@@ -405,7 +463,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
       ring.visible = isThrown;
       dots.visible = isThrown;
       if (!isThrown) return;
-      const def = WEAPONS[w.kind];
+      const def = w.def;
       const x = w.x + Math.sin(w.yaw) * w.range;
       const z = w.z + Math.cos(w.yaw) * w.range;
       const e = 1.5;

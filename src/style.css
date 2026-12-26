@@ -25,13 +25,15 @@ html, body { height: 100%; overflow: hidden; background: #05070f; color: #e9eefc
 #candles b { font-size: 15px; letter-spacing: 2px; color: #ffcf7a; text-shadow: 0 0 8px #ff9a3c; }
 #candles s { opacity: .2; text-decoration: none; }
 #hint { position: absolute; left: 50%; bottom: 122px; transform: translateX(-50%); width: max-content; max-width: 90vw; font-size: 18px; text-align: center; }
-#posts { position: absolute; left: 50%; bottom: 22px; display: flex; gap: 8px; transform: translateX(-50%); }
-.card { position: relative; box-sizing: border-box; width: min(162px, calc((100vw - 90px) / 7)); padding: 7px 9px 9px; border: 2px solid #ffffff1c; border-radius: 12px; background: #0a0f1ec4; color: inherit; font: inherit; text-align: left; cursor: pointer; pointer-events: auto; }
+#posts { position: absolute; left: 50%; bottom: 18px; display: flex; gap: 7px; transform: translateX(-50%); }
+.card { position: relative; box-sizing: border-box; width: min(128px, calc((100vw - 104px) / 10)); padding: 11px 8px 8px; border: 2px solid #ffffff1c; border-radius: 12px; background: #0a0f1ec4; color: inherit; font: inherit; text-align: left; cursor: pointer; pointer-events: auto; }
 .card b, .card small { display: block; }
 .card b { display: block; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.card small { font-size: 12px; }
+.card small { overflow: hidden; font-size: 12px; white-space: nowrap; }
+.card u { position: absolute; right: 5px; top: -12px; width: 24px; border-radius: 6px; background: #6fd0ff; color: #04202f; font: bold 13px/22px inherit; text-align: center; text-decoration: none; text-shadow: none; }
+.card u:hover { background: #c0ebff; }
 .card small { margin-bottom: 7px; opacity: .8; }
-.card kbd { position: absolute; right: 8px; top: 28px; padding: 0 6px; border-radius: 5px; background: #ffb45e; color: #1a1005; font: bold 12px/18px inherit; text-shadow: none; }
+.card kbd { position: absolute; left: 6px; top: -10px; padding: 0 6px; border-radius: 5px; background: #ffb45e; color: #1a1005; font: bold 12px/18px inherit; text-shadow: none; }
 #hud .card i { height: 5px; }
 .card:hover { border-color: #ffb45e88; }
 .card[data-state='mine'] { border-color: #ffb45e; background: #3a2408d0; }
@@ -53,3 +55,19 @@ html, body { height: 100%; overflow: hidden; background: #05070f; color: #e9eefc
 #scope[data-ready='true'] u { opacity: 1; }
 #menu { overflow: auto; }
 #map { position: absolute; left: 16px; top: 16px; width: 176px; height: 194px; border-radius: 12px; background: #0a0f1eb8; }
+.card[data-state='empty'] { border-style: dashed; border-color: #8fd8ff55; background: #0a0f1e80; color: #a9cfe6; }
+.card[data-state='empty'] i { visibility: hidden; }
+.card[data-state='empty'] kbd, .sign[data-state='empty'] kbd { background: #8fc7e6; }
+.sign[data-state='empty'] { padding: 2px 4px; color: #c4e8ff; }
+#souls { position: absolute; left: calc(50% + 212px); top: 18px; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 12px; background: #0a0f1ea0; color: #bfeaff; }
+#souls i { width: 13px; height: 13px; border-radius: 50%; background: #8fdcff; box-shadow: 0 0 12px 3px #4db8ff; }
+#souls b { display: inline-block; min-width: 1.6em; font-size: 24px; text-align: center; }
+#shop { position: absolute; width: 268px; padding: 9px; border: 2px solid #8fd8ff66; border-radius: 13px; background: #0a1122f0; pointer-events: auto; }
+#shop > b { display: block; margin: 0 4px 6px; color: #bfeaff; }
+#shop button { display: flex; align-items: center; gap: 9px; width: 100%; margin-top: 5px; padding: 6px 8px; border: 0; border-radius: 8px; background: #1b2a45; color: inherit; font: inherit; line-height: 1.2; text-align: left; cursor: pointer; }
+#shop button:hover { background: #2b4470; }
+#shop button[data-poor] { opacity: .45; }
+#shop kbd { padding: 0 6px; border-radius: 4px; background: #8fc7e6; color: #06202e; font: bold 12px/18px inherit; text-shadow: none; }
+#shop span { flex: 1; }
+#shop small { display: block; font-size: 12px; opacity: .75; }
+#shop em { font-style: normal; font-weight: bold; color: #8fdcff; }

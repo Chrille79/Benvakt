@@ -1,14 +1,15 @@
 // Plays the night by itself, for judging how hard it is and whether it pays to change places. In the console of the dev server:
 // await import('/tools/bot.js'); await night('switch')
-// 'idle' only watches, a number from 1 to 7 stays at that place, and 'switch' goes where it is needed.
+// 'idle' only watches, a number from 1 to 10 stays at that place, and 'switch' goes where it is needed.
 // `slow` is how many seconds it stays at least.
 // `skill` is how well it aims: 1 is about as good as somebody who has played a few times.
-window.night = async (style = 'switch', skill = 1, slow = 4) => {
+// `buys` is what it does with its souls: 'plan' builds first and then upgrades, 'wide' only builds, and 'none' saves them.
+window.night = async (style = 'switch', skill = 1, slow = 4, buys = 'plan') => {
   const g = window.game;
   g.loop(false);
   g.begin();
   const { horde, weapons, sniper, mouse, held, posts } = g;
-  const { MAGE, NIGHT, WEAPONS } = await import('/src/tuning.ts');
+  const { MAGE, NIGHT } = await import('/src/tuning.ts');
   const { along, ROADS } = await import('/src/layout.ts');
   const dt = 1 / 30;
   const SNIPER = posts.length - 1;
@@ -16,13 +17,17 @@ window.night = async (style = 'switch', skill = 1, slow = 4) => {
   const turn = (to, from) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
   const far = (w, s) => Math.hypot(s.x - w.x, s.z - w.z);
   const reaches = (w, s) => {
-    const def = WEAPONS[w.kind];
+    const def = w.def;
     const d = far(w, s);
     return w.kind === 'gatling' ? d < def.maxRange - 1 : d > def.minRange + 2 && d < def.maxRange - 2;
   };
   const lost = [];
   const inside = [0, 0, 0];
   const broken = weapons.list.map(() => 0);
+  const builds = [[5, 'gatling'], [2, 'catapult'], [3, 'gatling'], [0, 'howitzer'], [7, 'gatling'], [8, 'gatling'], [6, 'gatling']];
+  const raises = [[4, 2], [1, 2], [2, 2], [5, 2], [3, 2], [0, 2], [4, 3], [1, 3], [2, 3], [5, 3], [7, 2], [8, 2], [3, 3], [0, 3], [6, 2]];
+  const plan = buys === 'none' ? [] : buys === 'wide' ? builds : [...builds.slice(0, 3), ...raises.slice(0, 2), ...builds.slice(3, 5), ...raises.slice(2, 6), ...builds.slice(5), ...raises.slice(6)];
+  const bought = [];
   let since = 9, wait = 0, off = { x: 0, y: 0 }, before = NIGHT.candles, target = null, most = 0;
   for (let i = 0; i < (NIGHT.seconds + 30) / dt && g.phase === 'play'; i++) {
     const up = horde.list.filter((s) => s.state !== 'spawn');
@@ -34,8 +39,16 @@ window.night = async (style = 'switch', skill = 1, slow = 4) => {
       if (last) inside[last.road] += before - g.candles;
     }
     before = g.candles;
-    weapons.list.forEach((w, k) => w.hp <= 0 && (broken[k] += dt));
+    weapons.list.forEach((w, k) => w.built && w.hp <= 0 && (broken[k] += dt));
     since += dt;
+    if (plan.length && i % 45 === 0) {
+      const [k, what] = plan[0];
+      const w = weapons.list[k];
+      if (typeof what === 'string' ? g.wealth >= g.priceOf(what, 1) && g.build(k, what) : w.level >= what || (w.hp > 0 && g.wealth >= g.priceOf(w.kind, what) && g.upgrade(k))) {
+        plan.shift();
+        bought.push(Math.round(g.clock));
+      }
+    }
     // Where is one needed? Not more often than somebody could manage
     let want = only;
     if (style === 'switch' && since > slow) {
@@ -75,7 +88,7 @@ window.night = async (style = 'switch', skill = 1, slow = 4) => {
         }
       } else if (w) {
         const isGun = w.kind === 'gatling';
-        const def = WEAPONS[w.kind];
+        const def = w.def;
         const reach = up.filter((s) => reaches(w, s));
         let best = null, score = -Infinity;
         for (const s of reach) {
@@ -106,7 +119,7 @@ window.night = async (style = 'switch', skill = 1, slow = 4) => {
   }
   mouse.down = false;
   const { mine, theirs, best, switches } = g.score;
-  return `${style}: ${g.phase} vid ${Math.round(g.clock)} s, ljus ${g.candles}, själv ${mine}, försvaret ${theirs}, bästa ${best}, byten ${switches}, trasiga ${broken.map(Math.round)} s, flest ${most}, vägar ${inside}, släckta [${lost.slice(0, 6).join(' ')}]`;
+  return `${style} ${buys}: ${g.phase} vid ${Math.round(g.clock)} s, ljus ${g.candles}, själv ${mine}, försvaret ${theirs}, bästa ${best}, byten ${switches}, trasiga ${broken.map(Math.round)} s, flest ${most}, vägar ${inside}, släckta [${lost.slice(0, 6).join(' ')}], själar ${g.score.souls} kvar ${g.wealth}, köp [${bought.join(' ')}]`;
 };
 window.compare = async (styles = ['idle', 1, 2, 5, 7, 'switch'], times = 1, skill = 1) => {
   const out = [];

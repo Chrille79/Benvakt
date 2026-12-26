@@ -3,11 +3,12 @@
 **[Spela i webbläsaren](https://chrille79.github.io/Benvakt/)** med mus och tangentbord.
 
 De döda reser sig på kyrkogården och går mot kyrkan för att släcka ljusen. De går på tre vägar: över ett vad, en stenbro och
-en spång. Haubitsen, katapulterna, kulsprutorna och krypskytten skjuter själva, men du gör det bättre. Skelett med
+en spång. Varje skelett som faller ger en själ, och för själarna bygger och uppgraderar du vapen på nio platser. Vapnen och
+krypskytten skjuter själva, men du gör det bättre. Skelett med
 röda ögon lämnar vägen och hackar sönder vapnen. Hoppa in där du behövs, och håll ut i sex minuter, från midnatt till sex.
 
-Det här är ett test av en ny idé, i stil med Toy Soldiers: är det roligt att växla mellan platserna? Att
-bygga, beordra och uppgradera finns inte än. Varje ändring på `main` publiceras av sig själv.
+Det här är ett test av en ny idé, i stil med Toy Soldiers: är det roligt att bygga och att växla
+mellan platserna? Karaktärer att beordra finns inte än. Varje ändring på `main` publiceras av sig själv.
 
 ```
 npm install
@@ -21,7 +22,9 @@ Kräver en webbläsare med WebGPU eller WebGL 2.
 
 | Knapp | Gör |
 | --- | --- |
-| Klick, eller 1–7 | Ta över ett vapen eller krypskytten |
+| Klick, eller 0–9 | Ta över ett vapen, eller bygg på en tom plats |
+| Högerklick uppifrån | Uppgradera eller riv ett vapen |
+| U | Uppgradera vapnet du styr eller pekar på |
 | Dra, eller W A S D | Flytta bilden uppifrån |
 | Mushjul | Zooma uppifrån. Mellanslag visar hela fältet igen |
 | Mus | Sikta. Upp och ner styr längden på katapulter och haubits |
@@ -37,6 +40,7 @@ Kräver en webbläsare med WebGPU eller WebGL 2.
 - `src/layout.ts`: vägarna, bäcken, kullen, platserna och var vapnen står
 - `src/main.ts`: natten, kameran, platserna man kan ta över och texterna på skärmen
 - `src/sniper.ts`, `src/weapons.ts`: krypskytten och vapnen, både när du styr och när de sköter sig själva
+- `src/souls.ts`: själarna som flyger till kyrkan
 - `src/horde.ts`, `src/bolts.ts`: skeletten och magikernas kulor
 - `src/crossings.ts`: bäcken, broarna och vadet
 - `src/map.ts`: den lilla kartan i hörnet

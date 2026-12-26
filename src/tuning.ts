@@ -19,27 +19,27 @@ export const GROUPS: { at: number; road: number; count: number; mages: number; s
   { at: 4, road: 1, count: 20, mages: 0, say: 'Mittengrinden öppnas. Släpp inte in dem i kyrkan!' },
   { at: 22, road: 1, count: 26, mages: 0 },
   { at: 40, road: 1, count: 32, mages: 1 },
-  { at: 62, road: 0, count: 26, mages: 0, say: 'Vänstra grinden öppnas. De går mot vadet' },
-  { at: 78, road: 0, count: 32, mages: 2 },
-  { at: 92, road: 1, count: 34, mages: 0 },
-  { at: 108, road: 0, count: 34, mages: 0 },
+  { at: 62, road: 0, count: 32, mages: 0, say: 'Vänstra grinden öppnas. De går mot vadet' },
+  { at: 78, road: 0, count: 40, mages: 2 },
+  { at: 92, road: 1, count: 42, mages: 0 },
+  { at: 108, road: 0, count: 42, mages: 0 },
   // A breath
-  { at: 134, road: 2, count: 26, mages: 0, say: 'Högra grinden öppnas. Spången är dåligt bevakad!' },
-  { at: 148, road: 2, count: 32, mages: 2 },
-  { at: 162, road: 1, count: 46, mages: 1 },
-  { at: 178, road: 2, count: 40, mages: 0 },
-  { at: 192, road: 0, count: 44, mages: 3 },
+  { at: 134, road: 2, count: 32, mages: 0, say: 'Högra grinden öppnas. Spången är dåligt bevakad!' },
+  { at: 148, road: 2, count: 40, mages: 2 },
+  { at: 162, road: 1, count: 58, mages: 2 },
+  { at: 178, road: 2, count: 50, mages: 1 },
+  { at: 192, road: 0, count: 55, mages: 4 },
   // A breath
-  { at: 222, road: 1, count: 50, mages: 3, say: 'Två grindar på en gång!' },
-  { at: 226, road: 2, count: 36, mages: 0 },
-  { at: 244, road: 0, count: 46, mages: 2 },
-  { at: 248, road: 2, count: 38, mages: 2 },
-  { at: 268, road: 1, count: 54, mages: 3, say: 'Alla grindar står öppna. Håll ut till gryningen!' },
-  { at: 272, road: 0, count: 46, mages: 0 },
-  { at: 276, road: 2, count: 42, mages: 2 },
-  { at: 296, road: 1, count: 60, mages: 0 },
-  { at: 300, road: 0, count: 48, mages: 3 },
-  { at: 304, road: 2, count: 44, mages: 0 },
+  { at: 222, road: 1, count: 78, mages: 4, say: 'Två grindar på en gång!' },
+  { at: 226, road: 2, count: 56, mages: 1 },
+  { at: 244, road: 0, count: 71, mages: 3 },
+  { at: 248, road: 2, count: 59, mages: 3 },
+  { at: 268, road: 1, count: 84, mages: 4, say: 'Alla grindar står öppna. Håll ut till gryningen!' },
+  { at: 272, road: 0, count: 71, mages: 1 },
+  { at: 276, road: 2, count: 65, mages: 3 },
+  { at: 296, road: 1, count: 93, mages: 1 },
+  { at: 300, road: 0, count: 74, mages: 4 },
+  { at: 304, road: 2, count: 68, mages: 1 },
 ];
 
 /**
@@ -55,12 +55,23 @@ export const BOLT = { speed: 17, damage: 14 };
 export const FALL = { height: 2.4, damage: 4 };
 
 export type WeaponKind = 'catapult' | 'howitzer' | 'gatling';
-export const WEAPONS: Record<WeaponKind, { hp: number; reload: number; minRange: number; maxRange: number; blast: number; damage: number }> = {
-  catapult: { hp: 200, reload: 1.4, minRange: 9, maxRange: 54, blast: 5.8, damage: 6 },
+export interface WeaponDef { name: string; the: string; about: string; cost: number; hp: number; reload: number; minRange: number; maxRange: number; blast: number; damage: number }
+export const WEAPONS: Record<WeaponKind, WeaponDef> = {
+  catapult: { name: 'Katapult', the: 'Katapulten', about: 'Stora träffar mot klungor', cost: 100, hp: 200, reload: 1.4, minRange: 9, maxRange: 54, blast: 5.8, damage: 6 },
   // Reaches every crossing, but not the gates close to it
-  howitzer: { hp: 260, reload: 5, minRange: 46, maxRange: 102, blast: 7.5, damage: 14 },
-  gatling: { hp: 170, reload: 0.062, minRange: 0, maxRange: 36, blast: 0, damage: 1 },
+  howitzer: { name: 'Haubits', the: 'Haubitsen', about: 'Når nästan hela fältet, men inte nära', cost: 160, hp: 260, reload: 5, minRange: 46, maxRange: 102, blast: 7.5, damage: 14 },
+  gatling: { name: 'Kulspruta', the: 'Kulsprutan', about: 'Snabb, på nära håll', cost: 70, hp: 170, reload: 0.062, minRange: 0, maxRange: 36, blast: 0, damage: 1 },
 };
+/** What every level is times the first. The price is times what the weapon costs. */
+export const LEVELS = [
+  { price: 1, hp: 1, reload: 1, damage: 1, reach: 1, blast: 1 },
+  { price: 0.8, hp: 1.4, reload: 0.8, damage: 1.5, reach: 1.08, blast: 1.1 },
+  { price: 1.3, hp: 1.9, reload: 0.64, damage: 2, reach: 1.16, blast: 1.2 },
+];
+/** What one has when the night begins. `spot` counts from 0. */
+export const START: { souls: number; weapons: { spot: number; kind: WeaponKind }[] } = { souls: 90, weapons: [{ spot: 1, kind: 'catapult' }, { spot: 4, kind: 'gatling' }] };
+/** How much a fallen one is worth, and how much of the price comes back when a weapon is taken down. */
+export const SOULS = { minion: 1, raider: 2, mage: 4, back: 0.6 };
 /** When nobody stands at them they shoot by themselves: slowly, and not so well. */
 export const ALONE = {
   reload: { catapult: 10, howitzer: 13, gatling: 0.5 } as Record<WeaponKind, number>,
@@ -74,7 +85,7 @@ export const CREW = { blast: 1.3, damage: 2 };
 export const MEND = 18;
 
 export const SNIPER = {
-  name: 'Krypskytten',
+  name: 'Krypskytt',
   reload: 2,
   damage: 10,
   through: 2, // So many in a row fall to one bolt

@@ -120,13 +120,15 @@ export const onField = (x: number, z: number) => {
 /** Small woods in the middle of it, so that nobody sees everything. */
 export const GROVES = [{ x: 28, z: 2, r: 7.5 }, { x: 20, z: -41, r: 7 }, { x: -62, z: 14, r: 5 }];
 
-export const WEAPON_SPOTS: { kind: 'catapult' | 'howitzer' | 'gatling'; name: string; x: number; z: number; yaw: number }[] = [
-  { kind: 'howitzer', name: 'Haubitsen', x: -29, z: -36, yaw: 2.4 },
-  { kind: 'catapult', name: 'Vänster katapult', x: -22.5, z: 45, yaw: Math.PI },
-  { kind: 'catapult', name: 'Höger katapult', x: 23.5, z: 45, yaw: Math.PI },
-  { kind: 'gatling', name: 'Vänster kulspruta', x: -60, z: 47, yaw: 2.6 },
-  { kind: 'gatling', name: 'Främre kulspruta', x: -19, z: -13, yaw: Math.PI },
-  { kind: 'gatling', name: 'Höger kulspruta', x: 26, z: 18, yaw: Math.PI },
+/** Where weapons can be built. The big ones have room for a howitzer. The sniper has a place of their own. */
+export const WEAPON_SPOTS: { x: number; z: number; yaw: number; big: boolean }[] = [
+  { x: -29, z: -36, yaw: 2.4, big: true },
+  { x: -22.5, z: 45, yaw: Math.PI, big: true },
+  { x: 23.5, z: 45, yaw: Math.PI, big: true },
+  { x: -60, z: 47, yaw: 2.6, big: false },
+  { x: -19, z: -13, yaw: Math.PI, big: false },
+  { x: 26, z: 18, yaw: Math.PI, big: false },
+  { x: -63, z: -14, yaw: 2.4, big: false },
+  { x: 24, z: -17.5, yaw: Math.PI, big: false },
+  { x: 62, z: -22, yaw: -2.4, big: false },
 ];
-/** Nothing stands here yet. */
-export const EMPTY_SPOTS = [{ x: -63, z: -14 }, { x: 24, z: -17.5 }, { x: 62, z: -22 }];

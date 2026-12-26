@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, color, float, mix, mx_noise_float, positionWorld, smoothstep, time, transformNormalToView, vec2, vec3 } from 'three/tsl';
 import { moonRim } from './assets';
-import { deckAt, EMPTY_SPOTS, groundAt, ROADS, SPAN, streamAt, WATER, WEAPON_SPOTS } from './layout';
+import { deckAt, groundAt, ROADS, SPAN, streamAt, WATER, WEAPON_SPOTS } from './layout';
 
 /** The stream, the two bridges, the stones in the ford, and the slabs that weapons stand on. All of blocks, as clumsy as KayKit's things. */
 export function createCrossings(scene: THREE.Scene, random: (lo?: number, hi?: number) => number) {
@@ -99,7 +99,7 @@ export function createCrossings(scene: THREE.Scene, random: (lo?: number, hi?: n
         block(x, WATER - 0.02, z, size, 0.3, size * random(0.7, 1), 0x8791a8, random(0, 3));
       }
   }
-  for (const w of [...WEAPON_SPOTS.map((s) => ({ ...s, r: s.kind === 'gatling' ? 2.1 : 3.1 })), ...EMPTY_SPOTS.map((s) => ({ ...s, r: 2.1 }))]) {
+  for (const w of WEAPON_SPOTS.map((s) => ({ ...s, r: s.big ? 3.1 : 2.1 }))) {
     // A ring of slabs around a big one
     const y = groundAt(w.x, w.z);
     block(w.x, y - 0.1, w.z, w.r * 1.25, 0.28, w.r * 1.25, 0x6d7790, 0.4);

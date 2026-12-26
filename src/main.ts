@@ -6,11 +6,12 @@ import { createFx } from './fx';
 import { createHorde, type Order, type Skeleton } from './horde';
 import { along, heightAt, pointOn, ROADS, streamAt } from './layout';
 import { createMap } from './map';
+import { createSouls } from './souls';
 import { createNav } from './nav';
 import { createNight } from './night';
 import { createScenery } from './scenery';
 import { createSniper } from './sniper';
-import { GROUPS, MAGE, NIGHT, RAID, SNIPER, WARNING, WEAPONS } from './tuning';
+import { GROUPS, LEVELS, MAGE, NIGHT, RAID, SNIPER, SOULS, START, WARNING, WEAPONS, type WeaponKind } from './tuning';
 import { clamp, damp, lerp, rand, smoothstep } from './util';
 import { createWeapons, type Weapon } from './weapons';
 
@@ -53,7 +54,7 @@ async function main() {
   let slow = 0;
   let combo = 0;
   let comboTimer = 0;
-  const score = { mine: 0, theirs: 0, best: 0, switches: 0, seconds: [0] };
+  const score = { mine: 0, theirs: 0, best: 0, switches: 0, souls: 0, seconds: [0] };
   const count = (killed: number, isMine: boolean) => {
     if (!isMine) return void (score.theirs += killed);
     score.mine += killed;
@@ -69,7 +70,7 @@ async function main() {
       if (killed >= 9) slow = 0.45;
     },
     onBroken(w) {
-      say(`${w.name} gick sönder!`, 3);
+      say(`<kbd>${weapons.list.indexOf(w) + 1}</kbd> ${w.name} gick sönder!`, 3);
       if (seat !== null && posts[seat].weapon === w) goUp();
     },
   });
@@ -80,14 +81,15 @@ async function main() {
     if (killed) freeze = Math.max(freeze, far > 45 ? 0.07 : 0.04);
   });
   const bolts = createBolts(scene, weapons, fx, audio, (w) => {
-    if (w.hp > 0) say(`${w.name} beskjuts av en magiker. Krypskytten <kbd>7</kbd> når den`, 2.5);
+    if (w.hp > 0) say(`${w.name} beskjuts av en magiker. Krypskytten <kbd>0</kbd> når den`, 2.5);
   });
 
   // ------------------------------------------------------------ The places one can be, apart from above
   const posts: { name: string; x: number; y: number; z: number; weapon: Weapon | null }[] = [
-    ...weapons.list.map((w) => ({ name: w.name, x: w.x, y: w.y + 3.6, z: w.z, weapon: w })),
+    ...weapons.list.map((w) => ({ get name() { return w.built ? w.def.name : 'Tom plats'; }, x: w.x, y: w.y + 3.6, z: w.z, weapon: w })),
     { name: SNIPER.name, x: sniper.x, y: sniper.y + 3, z: sniper.z, weapon: null },
   ];
+  const keyOf = (i: number) => (posts[i].weapon ? i + 1 : 0);
   let seat: number | null = null;
   let fly = 0; // Seconds left of the camera's way there
   const release = () => {
@@ -108,7 +110,12 @@ async function main() {
   const take = (i: number) => {
     if (phase !== 'play' || paused || seat === i) return;
     const w = posts[i].weapon;
-    if (w && w.hp <= 0) return void say(`${posts[i].name} är trasig. ${w.siege ? 'Skeletten måste bort innan den kan lagas' : `Hel om ${Math.ceil(w.mending)} s`}`, 1.5);
+    if (w && !w.built) {
+      goUp();
+      return void openShop(i);
+    }
+    closeShop();
+    if (w && w.hp <= 0) return void say(`${w.name} är trasig. ${w.siege ? 'Skeletten måste bort innan den kan lagas' : `Hel om ${Math.ceil(w.mending)} s`}`, 1.5);
     release();
     seat = i;
     fly = 0.45;
@@ -119,12 +126,137 @@ async function main() {
     lock();
   };
 
+  // ------------------------------------------------------------ Souls, and what they buy
+  let wealth = 0;
+  let wealthBeat = 0;
+  const souls = createSouls(scene, fx, (worth) => {
+    if (phase !== 'play') return;
+    wealth += worth;
+    score.souls += worth;
+    wealthBeat = 1;
+  });
+  horde.onKill.push((s) => {
+    if (phase === 'play') souls.rise(s.x, s.y, s.z, s.kind === 'mage' ? SOULS.mage : s.raid >= 0 ? SOULS.raider : SOULS.minion);
+  });
+  const priceOf = (kind: WeaponKind, level: number) => Math.round(WEAPONS[kind].cost * LEVELS[level - 1].price);
+  const pay = (price: number) => {
+    if (phase !== 'play' || paused) return false;
+    if (wealth < price) {
+      say(`Det fattas ${price - wealth} själar`, 1.5);
+      return false;
+    }
+    wealth -= price;
+    return true;
+  };
+  const raise = (w: Weapon) => {
+    audio.play('wood', w.x, w.z, 1, 1.1);
+    audio.play('latch', w.x, w.z, 1, 0.9);
+    fx.dirt(w.x, w.y, w.z, 18);
+    for (let i = 0; i < 26; i++) fx.puff({ x: w.x, y: w.y + 0.4, z: w.z, vx: rand(-3, 3), vy: rand(1, 6), vz: rand(-3, 3), size: rand(0.15, 0.4), grow: 0.2, life: rand(0.5, 1.1), r: 0.4, g: 1.5, b: 3.4, alpha: 0.9, heat: 0.7 });
+    night.flash(w.x, w.y + 2, w.z, 160, 0x70c8ff, 4);
+  };
+  const build = (i: number, kind: WeaponKind) => {
+    const w = weapons.list[i];
+    if (!w || w.built || (kind === 'howitzer' && !w.big) || !pay(priceOf(kind, 1))) return false;
+    weapons.build(w, kind);
+    raise(w);
+    closeShop();
+    return true;
+  };
+  const upgrade = (i: number) => {
+    const w = weapons.list[i];
+    if (!w?.built || w.level >= LEVELS.length) return false;
+    if (w.hp <= 0) {
+      say(`${w.name} måste vara hel för att uppgraderas`, 2);
+      return false;
+    }
+    if (!pay(priceOf(w.kind, w.level + 1))) return false;
+    weapons.build(w, w.kind, w.level + 1);
+    raise(w);
+    say(`${w.name} är nu nivå ${w.level}`, 2);
+    closeShop();
+    return true;
+  };
+  /** Half broken gives half as much. */
+  const backOf = (w: Weapon) => Math.round(w.spent * SOULS.back * (w.hp / w.def.hp));
+  const sell = (i: number) => {
+    const w = weapons.list[i];
+    if (!w?.built) return;
+    wealth += backOf(w);
+    if (seat === i) goUp();
+    fx.rubble('wood', w.x, w.y, w.z, 0.5, w.x - 1, w.z);
+    audio.play('wood', w.x, w.z, 1, 0.6);
+    weapons.remove(w);
+    closeShop();
+  };
+
+  // The little menu beside a place
+  const shopBox = $('#shop');
+  let shop: number | null = null;
+  let shopText = '';
+  const closeShop = () => {
+    shop = null;
+    shopBox.hidden = true;
+    weapons.reach(null);
+  };
+  interface Offer { label: string; about: string; price: string; can: boolean; hover?: [WeaponKind, number]; go: () => void }
+  const offersOf = (i: number): Offer[] => {
+    const w = weapons.list[i];
+    if (!w.built)
+      return (['gatling', 'catapult', ...(w.big ? ['howitzer' as const] : [])] as WeaponKind[]).map((kind) => ({
+        label: WEAPONS[kind].name, about: WEAPONS[kind].about, price: String(priceOf(kind, 1)), can: wealth >= priceOf(kind, 1), hover: [kind, 1], go: () => build(i, kind),
+      }));
+    const next = w.level + 1;
+    return [
+      { label: 'Ta över', about: 'Du skjuter själv', price: '', can: w.hp > 0, hover: [w.kind, w.level], go: () => take(i) },
+      ...(next <= LEVELS.length ? [{ label: `Uppgradera till nivå ${next}`, about: 'Starkare, snabbare, tåligare, och hel igen', price: String(priceOf(w.kind, next)), can: w.hp > 0 && wealth >= priceOf(w.kind, next), hover: [w.kind, next] as [WeaponKind, number], go: () => upgrade(i) }] : []),
+      { label: 'Riv', about: 'Platsen blir ledig', price: `+${backOf(w)}`, can: true, go: () => sell(i) },
+    ];
+  };
+  const openShop = (i: number) => {
+    if (phase !== 'play' || paused || !posts[i].weapon) return;
+    shop = i;
+    shopText = '';
+    shopBox.hidden = false;
+    weapons.reach(null);
+  };
+  const drawShop = () => {
+    if (shop === null) return;
+    const offers = offersOf(shop);
+    const w = weapons.list[shop];
+    const text = `<b>${w.built ? `${w.def.name}, nivå ${w.level}` : w.big ? 'Stor plats' : 'Liten plats'}</b>${offers.map((o, k) => `<button ${o.can ? '' : 'data-poor'} data-k="${k}"><kbd>${k + 1}</kbd><span>${o.label}<small>${o.about}</small></span><em>${o.price}</em></button>`).join('')}`;
+    if (text !== shopText) shopBox.innerHTML = shopText = text;
+    const p = places[shop];
+    shopBox.style.left = `${clamp(p.x + 84, 8, innerWidth - shopBox.offsetWidth - 8)}px`;
+    shopBox.style.top = `${clamp(p.y - 30, 8, innerHeight - shopBox.offsetHeight - 100)}px`;
+  };
+  const offerAt = (e: Event) => {
+    const button = (e.target as HTMLElement).closest('button');
+    return button && shop !== null ? offersOf(shop)[Number(button.dataset.k)] : undefined;
+  };
+  // On the way down: the text can be drawn anew before the button is up again
+  shopBox.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    if (e.button === 0) offerAt(e)?.go();
+  });
+  shopBox.addEventListener('mouseover', (e) => {
+    const hover = offerAt(e)?.hover;
+    if (shop !== null) weapons.reach(hover ? weapons.list[shop] : null, hover?.[0], hover?.[1]);
+  });
+
   // ------------------------------------------------------------ Controls
   const held = new Set<string>();
   const pressed = new Set<string>();
   const mouse = { x: 0, y: 0, down: false, clicked: false, right: false, px: 0, py: 0, drags: false, moved: 0 };
   const steer = () => {
-    posts.forEach((_, i) => pressed.has(`Digit${i + 1}`) && take(i));
+    if (shop !== null) {
+      const offer = offersOf(shop).find((_, k) => pressed.has(`Digit${k + 1}`));
+      if (offer) offer.go();
+    } else posts.forEach((_, i) => pressed.has(`Digit${keyOf(i)}`) && take(i));
+    if (pressed.has('KeyU')) {
+      const i = seat ?? shop ?? under();
+      if (i >= 0 && posts[i].weapon) upgrade(i);
+    }
     if (pressed.has('Space') || pressed.has('KeyE')) seat === null ? Object.assign(above, FROM) : goUp();
   };
   addEventListener('keydown', (e) => {
@@ -132,7 +264,7 @@ async function main() {
     held.add(e.code);
     pressed.add(e.code);
     if (e.code === 'Space') e.preventDefault();
-    if (e.code === 'Escape' && !document.pointerLockElement) seat === null ? pause() : goUp();
+    if (e.code === 'Escape' && !document.pointerLockElement) shop !== null ? closeShop() : seat === null ? pause() : goUp();
   });
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', () => (held.clear(), (mouse.down = mouse.right = false)));
@@ -141,8 +273,14 @@ async function main() {
     // The pointer may have been locked since it moved
     if (seat === null) Object.assign(mouse, { px: e.clientX, py: e.clientY });
     if (e.button === 2) mouse.right = true;
+    if (e.button === 2 && seat === null && phase === 'play') {
+      const i = under();
+      if (i >= 0 && posts[i].weapon) openShop(i);
+      return;
+    }
     if (e.button !== 0 || phase !== 'play' || paused) return;
     if (seat === null) {
+      closeShop();
       // A click takes over, a drag moves the picture
       mouse.drags = true;
       mouse.moved = 0;
@@ -238,6 +376,9 @@ async function main() {
 
   const begin = () => {
     goUp();
+    closeShop();
+    souls.clear();
+    wealth = START.souls;
     Object.assign(above, FROM);
     alarms.fill(-99);
     horde.clear();
@@ -246,7 +387,7 @@ async function main() {
     scenery.restore();
     bolts.clear();
     queue.length = 0;
-    Object.assign(score, { mine: 0, theirs: 0, best: 0, switches: 0, seconds: [0, ...posts.map(() => 0)] });
+    Object.assign(score, { mine: 0, theirs: 0, best: 0, switches: 0, souls: 0, seconds: [0, ...posts.map(() => 0)] });
     clock = next = combo = snuffed = bellTimer = 0;
     candles = NIGHT.candles;
     storm = 25;
@@ -266,14 +407,15 @@ async function main() {
   const pause = () => {
     if (phase !== 'play' || paused) return;
     goUp();
+    closeShop();
     paused = true;
     showEnd('PAUS', 'Natten väntar på dig.', 'Fortsätt');
   };
   const result = () => {
     const total = Math.max(1, score.seconds.reduce((a, b) => a + b, 0));
     const most = [...score.seconds.keys()].filter((i) => score.seconds[i] / total > 0.02).sort((a, b) => score.seconds[b] - score.seconds[a]);
-    const where = most.map((i) => `${i ? posts[i - 1].name.toLowerCase() : 'uppifrån'} ${Math.round((score.seconds[i] / total) * 100)}\u00a0%`).join(', ');
-    return `${phase === 'won' ? `${candles} av ${NIGHT.candles} ljus brinner än.` : `Du höll ut till ${time()}.`}\nDu krossade ${score.mine} skelett själv och försvaret ${score.theirs}. Bästa skott: ${score.best}.\n\nDu bytte plats ${score.switches} gånger: ${where}.`;
+    const where = most.map((i) => `${i ? `${posts[i - 1].name.toLowerCase()} ${posts[i - 1].weapon ? i : ''}`.trim() : 'uppifrån'} ${Math.round((score.seconds[i] / total) * 100)}\u00a0%`).join(', ');
+    return `${phase === 'won' ? `${candles} av ${NIGHT.candles} ljus brinner än.` : `Du höll ut till ${time()}.`}\nDu krossade ${score.mine} skelett själv och försvaret ${score.theirs}. Bästa skott: ${score.best}. Du samlade ${score.souls} själar.\n\nDu bytte plats ${score.switches} gånger: ${where}.`;
   };
   startButton.addEventListener('click', () => {
     void audio.start();
@@ -400,7 +542,7 @@ async function main() {
       const before = w.siege;
       w.siege = 0;
       for (const s of horde.list) if (s.state !== 'spawn' && Math.hypot(s.x - w.x, s.z - w.z) < 5) w.siege++;
-      if (w.siege && !before && w.hp > 0 && clock - alarms[i] > 12) {
+      if (w.siege && w.built && !before && w.hp > 0 && clock - alarms[i] > 12) {
         alarms[i] = clock;
         audio.play('creak', w.x, w.z, 1.5, 1.3);
         say(`${w.name} <kbd>${i + 1}</kbd> anfalls av skelett!`, 3);
@@ -475,6 +617,7 @@ async function main() {
     weapons.update(dt);
     sniper.update(dt);
     bolts.update(dt);
+    souls.update(dt, weapons.list);
   };
 
   // ------------------------------------------------------------ Camera
@@ -548,20 +691,22 @@ async function main() {
   };
 
   // ------------------------------------------------------------ What is written on the screen
-  const hud = { clock: $('#clock b'), bar: $('#clock span'), candles: $('#candles'), hint: $('#hint'), cross: $('#cross'), scope: $('#scope'), combo: $('#combo'), fps: $('#fps'), heat: $('#heat') };
+  const hud = { clock: $('#clock b'), bar: $('#clock span'), candles: $('#candles'), hint: $('#hint'), cross: $('#cross'), scope: $('#scope'), combo: $('#combo'), fps: $('#fps'), heat: $('#heat'), souls: $('#souls b') };
   const cards = posts.map((p, i) => {
     const card = document.createElement('button');
     card.className = 'card';
-    card.innerHTML = `<kbd>${i + 1}</kbd><b>${p.name}</b><small></small><i><span></span></i>`;
-    card.addEventListener('click', () => {
+    card.innerHTML = `<kbd>${keyOf(i)}</kbd><u title="Uppgradera">▲</u><b></b><small></small><i><span></span></i>`;
+    card.addEventListener('contextmenu', (e) => (e.preventDefault(), openShop(i)));
+    card.addEventListener('click', (e) => {
       card.blur();
-      take(i);
+      if ((e.target as HTMLElement).tagName === 'U') upgrade(i);
+      else take(i);
     });
     $('#posts').append(card);
     const sign = document.createElement('div');
     sign.className = 'sign';
     $('#hud').append(sign);
-    return { card, sign, state: card.querySelector('small')!, bar: card.querySelector('span')! };
+    return { card, sign, name: card.querySelector('b')!, up: card.querySelector('u')!, state: card.querySelector('small')!, bar: card.querySelector('span')! };
   });
   const map = createMap($<HTMLCanvasElement>('#map'), posts);
   const point = new THREE.Vector3();
@@ -592,25 +737,34 @@ async function main() {
     const hot = phase === 'play' && seat === null ? under() : -1;
     canvas.style.cursor = hot >= 0 ? 'pointer' : 'default';
     posts.forEach((p, i) => {
-      const { card, sign, state, bar } = cards[i];
+      const { card, sign, name, up, state, bar } = cards[i];
       const w = p.weapon;
-      const isBroken = !!w && w.hp <= 0;
-      const kind = isBroken ? 'broken' : w?.siege ? 'siege' : seat === i ? 'mine' : 'alone';
+      const isEmpty = !!w && !w.built;
+      const isBroken = !!w && !isEmpty && w.hp <= 0;
+      const kind = isEmpty ? 'empty' : isBroken ? 'broken' : w?.siege ? 'siege' : seat === i ? 'mine' : 'alone';
       card.dataset.state = kind;
-      state.textContent = isBroken ? (w!.siege ? 'Trasig, omringad' : `Hel om ${Math.ceil(w!.mending)} s`) : w?.siege ? 'Anfalls!' : seat === i ? 'Du styr' : 'Skjuter själv';
-      bar.style.width = `${w ? (w.hp / WEAPONS[w.kind].hp) * 100 : 100}%`;
+      if (name.textContent !== p.name) name.textContent = p.name;
+      up.hidden = !w || isEmpty || isBroken || w.level >= LEVELS.length || wealth < priceOf(w.kind, w.level + 1);
+      const stars = w && !isEmpty && !isBroken && w.level > 1 ? `${'★'.repeat(w.level)} ` : '';
+      state.textContent = isEmpty ? (wealth >= priceOf('gatling', 1) ? 'Bygg' : 'Ledig') : stars + (isBroken ? (w!.siege ? 'Trasig, omringad' : `Hel om ${Math.ceil(w!.mending)} s`) : w?.siege ? 'Anfalls!' : seat === i ? 'Du styr' : 'Vaktar');
+      bar.style.width = `${w ? (w.hp / w.def.hp) * 100 : 100}%`;
       sign.hidden = seat !== null || phase !== 'play';
       sign.style.transform = `translate(${places[i].x}px, ${places[i].y}px) translate(-50%, -100%)`;
       sign.dataset.state = kind;
       sign.dataset.hot = String(hot === i);
-      const text = `<kbd>${i + 1}</kbd> ${p.name}`;
+      const text = isEmpty ? `<kbd>${keyOf(i)}</kbd>${hot === i || shop === i ? ' Bygg här' : ''}` : `<kbd>${keyOf(i)}</kbd> ${p.name}${w && w.level > 1 ? ` ${'★'.repeat(w.level)}` : ''}`;
       if (sign.innerHTML !== text) sign.innerHTML = text;
     });
+    drawShop();
+    wealthBeat = Math.max(0, wealthBeat - real * 4);
+    hud.souls.textContent = String(wealth);
+    hud.souls.style.transform = `scale(${1 + wealthBeat * 0.18})`;
     map.draw(horde.list, seat, open);
     const w = seat === null ? null : posts[seat].weapon;
     let text = messageTimer > 0 ? message : '';
+    if (!text && w && w.level < LEVELS.length && wealth >= priceOf(w.kind, w.level + 1) && score.seconds[seat! + 1] >= 9) text = `<kbd>U</kbd> uppgradera för ${priceOf(w.kind, w.level + 1)} själar`;
     if (!text && phase === 'play') {
-      if (seat === null) text = clock < 30 ? 'Klicka på ett vapen för att ta över. Dra eller <kbd>W A S D</kbd> flyttar bilden, mushjulet zoomar' : '';
+      if (seat === null) text = shop !== null ? '' : clock < 16 ? 'Klicka på en tom plats för att bygga. Skelett som faller ger själar' : clock < 32 ? 'Klicka på ett vapen för att ta över det. Högerklicka för att uppgradera' : clock < 44 ? 'Dra eller <kbd>W A S D</kbd> flyttar bilden, mushjulet zoomar' : '';
       else if (w?.jammed) text = 'Överhettad!';
       else if (score.seconds[seat + 1] < 9) text = `${!w ? 'Klicka för att skjuta. <kbd>Skift</kbd> håll andan, högerknapp ser bredare' : w.kind === 'gatling' ? 'Håll in musknappen. Släpp innan den blir för varm' : w.kind === 'howitzer' ? 'Musen upp och ner styr längden. Den når långt, men inte nära' : 'Musen upp och ner styr längden. Klicka för att skjuta'}   <kbd>Mellanslag</kbd> upp`;
     }
@@ -696,7 +850,10 @@ async function main() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       game: {
-        horde, weapons, sniper, bolts, audio, night, fx, nav, scenery, view, above, camera, renderer, scene, held, pressed, mouse, pace, score, posts, begin, step, render, take, goUp, result,
+        horde, weapons, sniper, bolts, audio, night, fx, nav, scenery, view, above, camera, renderer, scene, held, pressed, mouse, pace, score, posts, begin, step, render, take, goUp, result, build, upgrade, sell, openShop, priceOf,
+        tuning: { GROUPS, WEAPONS, LEVELS, SOULS, RAID },
+        get wealth() { return wealth; },
+        set wealth(n: number) { wealth = n; },
         get phase() { return phase; },
         get seat() { return seat; },
         get clock() { return clock; },

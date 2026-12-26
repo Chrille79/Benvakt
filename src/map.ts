@@ -45,15 +45,16 @@ export function createMap(canvas: HTMLCanvasElement, posts: { x: number; z: numb
         c.fillRect(x(s.x) - size / 2, y(s.z) - size / 2, size, size);
       }
       posts.forEach((p, i) => {
-        const isBroken = !!p.weapon && p.weapon.hp <= 0;
-        c.fillStyle = isBroken ? '#d8483e' : p.weapon?.siege && clock % 24 < 12 ? '#ff5a4a' : seat === i ? '#ffb45e' : '#e8edf8';
+        const isEmpty = !!p.weapon && !p.weapon.built;
+        const isBroken = !!p.weapon && !isEmpty && p.weapon.hp <= 0;
+        c.fillStyle = isEmpty ? '#33445c' : isBroken ? '#d8483e' : p.weapon?.siege && !isEmpty && clock % 24 < 12 ? '#ff5a4a' : seat === i ? '#ffb45e' : '#e8edf8';
         c.beginPath();
         c.arc(x(p.weapon ? p.x : HILL.x), y(p.weapon ? p.z : HILL.z), 6.5, 0, 7);
         c.fill();
-        c.fillStyle = '#10151f';
+        c.fillStyle = isEmpty ? '#a9c4dd' : '#10151f';
         c.font = 'bold 10px sans-serif';
         c.textAlign = 'center';
-        c.fillText(String(i + 1), x(p.x), y(p.z) + 3.5);
+        c.fillText(String(p.weapon ? i + 1 : 0), x(p.x), y(p.z) + 3.5);
       });
     },
   };
