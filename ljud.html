@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Benvakts ljud</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0a0f1e; color: #e6ecf7; font: 16px/1.4 'Trebuchet MS', sans-serif; }
+    main, header > div { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+    header { position: sticky; top: 0; z-index: 2; padding: 14px 0; border-bottom: 1px solid #26324d; background: #0a0f1ef5; }
+    header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
+    h1 { margin: 0; font-size: 24px; color: #fff3dd; }
+    h2 { margin: 30px 0 8px; font-size: 19px; color: #ffc27a; }
+    button, select, input { font: inherit; color: inherit; }
+    button { border: 1px solid #344463; border-radius: 8px; background: #16213a; cursor: pointer; }
+    button:hover { background: #24345a; }
+    button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid #8fd8ff; outline-offset: 2px; }
+    select, input { padding: 6px 9px; border: 1px solid #344463; border-radius: 8px; background: #111a2f; }
+    a { color: #8fd8ff; }
+    .row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 11px 0; border-bottom: 1px solid #1b2540; }
+    .play { width: 48px; height: 48px; border: 0; border-radius: 50%; background: #ffb045; color: #251302; font-size: 18px; }
+    .play:hover { background: #ffc673; }
+    .play.on { background: #8fd8ff; }
+    .what b { margin-right: 8px; }
+    .what small { display: block; color: #a9b6cf; }
+    .from { padding: 1px 8px; border-radius: 99px; font-size: 13px; white-space: nowrap; }
+    .from[data-kind='ny'] { background: #17452f; color: #a5f0c4; }
+    .from[data-kind='gammal'] { background: #4a3a14; color: #ffdf9c; }
+    .from[data-kind='kod'] { background: #3b2a5c; color: #d9c5ff; }
+    .files { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 5px; font-size: 14px; color: #a9b6cf; }
+    .files button { min-width: 30px; padding: 2px 8px; }
+    .say { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; width: 330px; }
+    .say button { padding: 4px 10px; font-size: 14px; }
+    .say button[aria-pressed='true'] { border-color: #ffb045; background: #ffb045; color: #251302; }
+    .say input { width: 100%; padding: 4px 9px; font-size: 14px; }
+    #copy { padding: 8px 16px; border: 0; background: #ffb045; color: #251302; font-weight: bold; }
+    #list { width: 100%; min-height: 120px; margin: 8px 0 60px; padding: 12px; border: 1px solid #344463; border-radius: 8px; background: #111a2f; color: inherit; font: 14px/1.5 Consolas, monospace; }
+    [hidden] { display: none !important; }
+    @media (max-width: 760px) { .row { grid-template-columns: 52px minmax(0, 1fr); } .say { grid-column: 1 / -1; width: 100%; justify-content: flex-start; } }
+  </style>
+</head>
+<body>
+  <header><div>
+    <h1>Benvakts ljud</h1>
+    <label>Avstånd <select id="far"><option value="0">Vid vapnet</option><option value="15">15 meter</option><option value="35">35 meter</option><option value="70">70 meter</option></select></label>
+    <label>Visa <select id="show"><option value="all">Alla</option><option value="old">Gamla och gjorda i kod</option><option value="open">Utan omdöme</option></select></label>
+    <button id="copy">Kopiera mina omdömen</button>
+    <span id="told" role="status"></span>
+  </div></header>
+  <main>
+    <p>Den stora knappen spelar ljudet som det låter i spelet, med rätt styrka och tonhöjd. De små siffrorna spelar varje fil för sig. Omdömena sparas i webbläsaren.</p>
+    <div id="rows"></div>
+    <h2>Dina omdömen</h2>
+    <textarea id="list" readonly aria-label="Dina omdömen"></textarea>
+  </main>
+  <script type="module" src="./tools/sounds.ts"></script>
+</body>
+</html>

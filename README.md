@@ -40,6 +40,7 @@ Kräver en webbläsare med WebGPU eller WebGL 2.
 - `src/layout.ts`: vägarna, bäcken, kullen, platserna och var vapnen står
 - `src/main.ts`: natten, kameran, platserna man kan ta över och texterna på skärmen
 - `src/sniper.ts`, `src/weapons.ts`: krypskytten och vapnen, både när du styr och när de sköter sig själva
+- `ljud.html`, `tools/sounds.ts`: sida för att lyssna på alla ljud, bara lokalt på <http://localhost:5190/ljud.html>
 - `src/souls.ts`: själarna som flyger till kyrkan
 - `src/horde.ts`, `src/bolts.ts`: skeletten och magikernas kulor
 - `src/crossings.ts`: bäcken, broarna och vadet

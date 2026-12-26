@@ -803,7 +803,7 @@ async function main() {
     hud.combo.style.transform = `translateX(-50%) scale(${1 + Math.max(0, comboTimer - 0.9) * 2.4})`;
   };
 
-  $('#build').textContent = __BUILD__;
+  const buildNumber = $('#build').textContent!.split(' ·')[0];
 
   // ------------------------------------------------------------ Every frame
   let elapsed = 0;
@@ -859,7 +859,7 @@ async function main() {
       pace.fps = Math.round((pace.frames * 1000) / (now - pace.since));
       pace.frames = 0;
       pace.since = now;
-      hud.fps.textContent = `${__BUILD__.split(' ·')[0]} · ${pace.fps} bilder/s · ${horde.list.length} skelett`;
+      hud.fps.textContent = `${buildNumber} · ${pace.fps} bilder/s · ${horde.list.length} skelett`;
       pace.low = pace.fps < 48 && phase === 'play' && !document.hidden ? pace.low + 1 : 0;
       if (pace.low >= 4 && sharpness > 0.65 && !options.has('skarpa')) {
         sharpness = Math.max(0.65, sharpness * 0.85);

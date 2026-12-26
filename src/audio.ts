@@ -11,7 +11,7 @@ const FILES = [
   'moan-1', 'moan-2', 'moan-3', 'moan-4', 'moan-5', 'moan-6', 'moan-7',
 ] as const;
 type File = (typeof FILES)[number];
-const SOUNDS = {
+export const SOUNDS = {
   bone: ['impactWood_light_000', 'impactWood_light_001', 'impactWood_light_002'],
   crack: ['impactPlank_medium_000', 'impactPlank_medium_001', 'impactPlank_medium_002', 'impactPlank_medium_003'],
   stone: ['impactMining_000', 'impactMining_001', 'impactMining_002'],
@@ -37,6 +37,7 @@ export function createAudio() {
   let ctx: AudioContext | null = null;
   let out: AudioNode;
   let noise: AudioBuffer;
+  let breeze: GainNode;
   const buffers = new Map<string, AudioBuffer>();
   const ear = { x: 0, z: 0, yaw: 0 };
   const last = new Map<string, number>();
@@ -53,7 +54,8 @@ export function createAudio() {
     }
   }));
 
-  const start = async () => {
+  /** `isBare` leaves out the wind and the music, for the page where one listens to the sounds. */
+  const start = async (isBare = false) => {
     if (ctx) return void ctx.resume();
     ctx = new AudioContext();
     const squash = ctx.createDynamicsCompressor();
@@ -67,6 +69,9 @@ export function createAudio() {
     const data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     // Wind
+    breeze = ctx.createGain();
+    breeze.gain.value = isBare ? 0 : 1;
+    breeze.connect(out);
     for (const [freq, gain, speed] of [[240, 0.09, 0.07], [620, 0.03, 0.13]]) {
       const src = ctx.createBufferSource();
       src.buffer = noise;
@@ -83,10 +88,10 @@ export function createAudio() {
       depth.gain.value = freq * 0.45;
       wave.connect(depth).connect(filter.frequency);
       wave.start();
-      src.connect(filter).connect(level).connect(out);
+      src.connect(filter).connect(level).connect(breeze);
       src.start();
     }
-    void music.start(ctx);
+    if (!isBare) void music.start(ctx);
   };
 
   /** Where it goes: quieter and duller with distance, and to the side it comes from. */
@@ -117,6 +122,7 @@ export function createAudio() {
 
   return {
     start, ready, ear, music,
+    wind: (isOn: boolean) => void breeze?.gain.setTargetAtTime(isOn ? 1 : 0, ctx!.currentTime, 0.2),
     play(sound: Sound, x = ear.x, z = ear.z, volume = 0.5, rate = 1, gap = 0.035, delay = 0) {
       if (!ctx) return;
       if (ctx.currentTime - (last.get(sound) ?? -1) < gap) return;

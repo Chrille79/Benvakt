@@ -3,5 +3,5 @@
     "target": "ESNext", "module": "ESNext", "moduleResolution": "bundler", "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "strict": true, "noUnusedLocals": true, "skipLibCheck": true, "types": ["vite/client"]
   },
-  "include": ["src"]
+  "include": ["src", "tools/sounds.ts"]
 }

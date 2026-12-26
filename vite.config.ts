@@ -5,15 +5,16 @@ import { defineConfig } from 'vite';
 const buildName = (isLocal: boolean) => {
   try {
     const git = (args: string) => execSync(`git ${args}`, { encoding: 'utf8' }).trim();
-    const isChanged = isLocal || git('status --porcelain --untracked-files=no') !== '';
-    return `Bygge ${git('rev-list --count HEAD')}${isChanged ? ' + lokala ändringar' : ` · ${git('log -1 --format=%cs')}`}`;
+    const isChanged = git('status --porcelain --untracked-files=no') !== '';
+    return `Bygge ${git('rev-list --count HEAD')} · ${isChanged ? 'lokala ändringar' : `${git('log -1 --format=%cs')}${isLocal ? ' · lokal' : ''}`}`;
   } catch {
     return 'Okänt bygge';
   }
 };
 
 export default defineConfig(({ command }) => ({
-  define: { __BUILD__: JSON.stringify(buildName(command === 'serve')) },
+  // Written into the page every time it is loaded, so that it is right also when the server has been on for long
+  plugins: [{ name: 'build-name', transformIndexHtml: (html) => html.replace('{{build}}', buildName(command === 'serve')) }],
   base: './', // Published in a subfolder
   server: { port: 5190, strictPort: true },
   build: { target: 'esnext', chunkSizeWarningLimit: 2000 },
