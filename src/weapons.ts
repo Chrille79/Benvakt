@@ -141,7 +141,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     return out.set(Math.sin(yaw) * Math.cos(a), Math.sin(a), Math.cos(yaw) * Math.cos(a)).multiplyScalar(speed);
   };
 
-  const explode = (x: number, z: number, radius: number, damage: number, isCrewed: boolean) => {
+  const explode = (kind: Shot['kind'], x: number, z: number, radius: number, damage: number, isCrewed: boolean, isFirst: boolean) => {
     const y = heightAt(x, z);
     let killed = 0;
     for (const s of [...horde.list]) {
@@ -160,7 +160,8 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     fx.explosion(x, y, z, radius);
     night.flash(x, y + 2.6, z, 60 * radius, 0xff9038, 5.5);
     night.pushFog(x, y, z, radius * 1.7);
-    audio.boom(x, z, radius / 7);
+    if (kind === 'catapult') audio.stoneLands(x, z, radius / 6, isFirst);
+    else audio.boom(x, z, radius / 7);
     fx.rumble(radius / 9, x, z, listener);
     hooks.onBlast(x, z, killed, radius, isCrewed);
   };
@@ -200,8 +201,8 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
       launch(w, range, yaw);
       w.arm = 1;
       w.hop = 0.6;
-      audio.play('wood', w.x, w.z, 0.9, 0.7);
-      audio.play('swing', w.x, w.z, 0.8, 0.5);
+      audio.play('catapult', w.x, w.z, 1.1);
+      audio.play('swing', w.x, w.z, 0.4, 0.5);
       fx.rumble(w.manned ? 0.35 : 0.12, w.x, w.z, listener);
       fx.dirt(w.x, w.y, w.z, 8);
     }
@@ -453,7 +454,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
         if (s.pos.y > heightAt(s.pos.x, s.pos.z) + 0.1 && s.age < 9) continue;
         const def = s.def;
         const first = s.bounces === def_bounces(s.kind);
-        explode(s.pos.x, s.pos.z, def.blast * (first ? 1 : 0.75) * (s.crewed ? CREW.blast : 1), def.damage * (first ? 1 : 0.7), s.crewed);
+        explode(s.kind, s.pos.x, s.pos.z, def.blast * (first ? 1 : 0.75) * (s.crewed ? CREW.blast : 1), def.damage * (first ? 1 : 0.7), s.crewed, first);
         if (s.bounces > 0) {
           s.bounces--;
           s.pos.y = heightAt(s.pos.x, s.pos.z) + 0.2;

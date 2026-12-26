@@ -1,7 +1,7 @@
 swing-1..4: made for Crownfall by its own script.
-crossbow-1..2 and crossbowHit: "Crossbow sounds" by HolgiB, https://opengameart.org/content/crossbow-sounds
+crossbow-1..2: "Crossbow sounds" by HolgiB, https://opengameart.org/content/crossbow-sounds
   License: Creative Commons Attribution 3.0 (CC-BY 3.0), https://creativecommons.org/licenses/by/3.0/
-  Changes: cut into shot and hit, mixed to mono, faded, volume changed and saved as OGG.
+  Changes: only the shots, cut out, mixed to mono, faded, volume changed and saved as OGG.
 soul: "IceSpell03.wav" by alonsotm, https://freesound.org/people/alonsotm/sounds/396499/
   License: Creative Commons Attribution 4.0 (CC-BY 4.0), https://creativecommons.org/licenses/by/4.0/
   Changes: shortened, mixed to mono, faded, volume changed and saved as OGG.
@@ -18,5 +18,15 @@ gun-1..4 and gunTail: "Heavy Machine Gun .50 Caliber" from freesound_community o
 moan-1..7: "Zombie Moans" from freesound_community on Pixabay (sound 29924), https://pixabay.com
   License: Pixabay Content License, https://pixabay.com/service/license-summary/ - it may not be passed on by itself, unchanged.
   Changes: cut into seven moans, mixed to mono, faded and evened out. The game also changes their pitch.
+stoneLands: "Two Debris Break" by LordSonny on Pixabay (sound 253779), https://pixabay.com
+  License: Pixabay Content License, https://pixabay.com/service/license-summary/ - it may not be passed on by itself, unchanged.
+  Changes: shortened, mixed to mono, faded, volume changed. The game also changes its pitch and adds a low thump.
+crossbowHit: "Crossbow Firing" from freesound_community on Pixabay (sound 95020), https://pixabay.com
+  License: Pixabay Content License, https://pixabay.com/service/license-summary/ - it may not be passed on by itself, unchanged.
+  Changes: shortened, mixed to mono, faded, volume changed. The game also changes its pitch.
+catapult: "catapult.wav" by cetsoundcrew, https://freesound.org/people/cetsoundcrew/sounds/521321/
+  It is made from "Catapult" by Tristan_Lohengrin (CC-BY) and "Boink_v3" by simon.rue (CC0), https://freesound.org/s/61847/
+  License: Creative Commons Attribution 4.0 (CC-BY 4.0), https://creativecommons.org/licenses/by/4.0/
+  Changes: only the throw, cut out, mixed to mono, faded, volume changed. The game also changes its pitch.
 All other sounds: Kenney (www.kenney.nl), Impact Sounds and RPG Audio. License: Creative Commons Zero, CC0
 http://creativecommons.org/publicdomain/zero/1.0/

@@ -5,7 +5,7 @@ const FILES = [
   'impactBell_heavy_000', 'impactMetal_heavy_000', 'impactMetal_heavy_001', 'impactMetal_medium_000', 'impactPlank_medium_000', 'impactPlank_medium_001',
   'impactPlank_medium_002', 'impactPlank_medium_003', 'impactWood_light_000', 'impactWood_light_001', 'impactWood_light_002', 'impactWood_heavy_000',
   'impactWood_heavy_001', 'impactMining_000', 'impactMining_001', 'impactMining_002', 'impactPunch_heavy_000', 'impactPunch_heavy_001', 'creak1', 'creak2',
-  'metalLatch', 'metalClick', 'swing-1', 'swing-2', 'swing-3', 'swing-4', 'crossbow-1', 'crossbow-2', 'crossbowHit', 'soul', 'howitzer', 'bell',
+  'metalLatch', 'metalClick', 'swing-1', 'swing-2', 'swing-3', 'swing-4', 'crossbow-1', 'crossbow-2', 'crossbowHit', 'soul', 'howitzer', 'stoneLands', 'catapult', 'bell',
   'gun-1', 'gun-2', 'gun-3', 'gun-4', 'gunTail',
   'bones-1', 'bones-2', 'bones-3', 'bones-4', 'bonesBig',
   'moan-1', 'moan-2', 'moan-3', 'moan-4', 'moan-5', 'moan-6', 'moan-7',
@@ -24,6 +24,7 @@ export const SOUNDS = {
   crossbow: ['crossbow-1', 'crossbow-2'],
   bolt: ['crossbowHit'],
   soul: ['soul'],
+  catapult: ['catapult'],
   gun: ['gun-1', 'gun-2', 'gun-3', 'gun-4'],
   smash: ['bones-1', 'bones-2', 'bones-3', 'bones-4'],
   crash: ['bonesBig'],
@@ -120,6 +121,20 @@ export function createAudio() {
     sub.stop(t + 0.75);
   };
 
+  /** What is heard over the whole field, a moment after one sees it. `deep` is how much of it one feels. */
+  const heavy = (file: File, x: number, z: number, volume: number, rate: number, deep: number) => {
+    const buffer = buffers.get(file);
+    if (!ctx || !buffer) return;
+    const { node, d } = place(x, z, volume, 40);
+    const t = ctx.currentTime + d / 340;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = rate * rand(0.92, 1.04);
+    src.connect(node);
+    src.start(t);
+    thump(node, t, deep);
+  };
+
   return {
     start, ready, ear, music,
     wind: (isOn: boolean) => void breeze?.gain.setTargetAtTime(isOn ? 1 : 0, ctx!.currentTime, 0.2),
@@ -135,19 +150,10 @@ export function createAudio() {
       src.connect(place(x, z, volume, 14).node);
       src.start(ctx.currentTime + delay);
     },
-    /** The howitzer when it fires. It is heard over the whole field. */
-    cannon(x: number, z: number) {
-      const buffer = buffers.get('howitzer');
-      if (!ctx || !buffer) return;
-      const { node, d } = place(x, z, 1, 40);
-      const t = ctx.currentTime + d / 340;
-      const src = ctx.createBufferSource();
-      src.buffer = buffer;
-      src.playbackRate.value = rand(0.92, 1.04);
-      src.connect(node);
-      src.start(t);
-      thump(node, t, 0.6);
-    },
+    /** The howitzer when it fires. */
+    cannon: (x: number, z: number) => heavy('howitzer', x, z, 1, 1, 0.6),
+    /** The stone of the catapult when it lands. The second time, after it has bounced, there is less of it. */
+    stoneLands: (x: number, z: number, size: number, isFirst: boolean) => heavy('stoneLands', x, z, (isFirst ? 1.1 : 0.6) * size, isFirst ? 0.95 : 1.2, isFirst ? 0.8 : 0.3),
     boom(x: number, z: number, size: number) {
       if (!ctx) return;
       const { node, d } = place(x, z, 0.95 * size, 34);

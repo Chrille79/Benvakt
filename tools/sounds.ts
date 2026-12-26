@@ -1,4 +1,4 @@
-// A page to listen to every sound the way the game plays it: http://localhost:5190/ljud.html. It is not published.
+// A page to listen to every sound the way the game plays it: ljud.html. The game does not link to it.
 // The numbers here follow those in src/. Change them here too when they change there.
 import { createAudio, SOUNDS, type Sound } from '../src/audio';
 import { MUSIC } from '../src/tuning';
@@ -7,7 +7,7 @@ const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 const audio = createAudio();
 const wait = (seconds: number) => new Promise((done) => setTimeout(done, seconds * 1000));
 const AUTHORS: Record<string, string> = {
-  crossbow: 'HolgiB', bolt: 'HolgiB', soul: 'alonsotm', gun: 'Pixabay', smash: 'FelixL-H', crash: 'FelixL-H', moan: 'Pixabay', swing: 'eget',
+  crossbow: 'HolgiB', bolt: 'Pixabay', soul: 'alonsotm', gun: 'Pixabay', smash: 'FelixL-H', crash: 'FelixL-H', moan: 'Pixabay', swing: 'eget',
 };
 interface Entry {
   name: string;
@@ -41,10 +41,10 @@ const PARTS: [string, Entry[]][] = [
     { name: 'Kulsprutan överhettas', when: 'När den blir för varm', sounds: ['latch'], seek: 'steam hiss', play: p('latch', 1, 0.7) },
     { name: 'Haubitsen skjuter', when: 'Varje skott', files: ['howitzer'], from: 'EvanBoyerman', seek: 'cannon shot', play: (z) => audio.cannon(0, z) },
     { name: 'Haubitsens nedslag', when: 'Där skottet landar', isCode: true, seek: 'explosion debris', play: (z) => audio.boom(0, z, 7.5 / 7) },
-    { name: 'Katapulten skjuter', when: 'Varje kast', sounds: ['wood', 'swing'], seek: 'catapult launch', play: both(p('wood', 0.9, 0.7), p('swing', 0.8, 0.5)) },
-    { name: 'Katapultens nedslag', when: 'Där stenen landar', isCode: true, seek: 'rock impact heavy', play: (z) => audio.boom(0, z, 5.8 / 7) },
+    { name: 'Katapulten skjuter', when: 'Varje kast', sounds: ['catapult', 'swing'], from: 'cetsoundcrew', seek: 'catapult launch', play: both(p('catapult', 1.1), p('swing', 0.4, 0.5)) },
+    { name: 'Katapultens nedslag', when: 'Där stenen landar, och en gång till när den studsat', files: ['stoneLands'], from: 'LordSonny', seek: 'rock impact heavy', play: async (z) => { audio.stoneLands(0, z, 5.8 / 6, true); await wait(0.7); audio.stoneLands(0, z, (5.8 * 0.75) / 6, false); } },
     { name: 'Krypskytten skjuter', when: 'Varje skott', sounds: ['crossbow'], seek: 'crossbow shot', play: p('crossbow', 1.5) },
-    { name: 'Krypskytten träffar', when: 'Strax efter skottet, om det träffar', sounds: ['crossbow', 'bolt'], seek: 'arrow hit', play: both(p('crossbow', 1.5), p('bolt', 1, 1, 0.2)) },
+    { name: 'Krypskytten träffar', when: 'Strax efter skottet, om det träffar', sounds: ['crossbow', 'bolt'], from: 'HolgiB och Pixabay', seek: 'arrow hit', play: both(p('crossbow', 1.5), p('bolt', 0.7, 1, 0.2)) },
     { name: 'Armborstet är laddat', when: 'Strax innan du kan skjuta igen', sounds: ['click'], seek: 'crossbow reload', play: p('click', 0.6) },
     { name: 'Du tar över ett vapen', when: 'När du ställer dig vid det', sounds: ['latch'], seek: 'metal latch', play: p('latch', 0.9) },
   ]],

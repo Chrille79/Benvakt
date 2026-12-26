@@ -17,5 +17,5 @@ export default defineConfig(({ command }) => ({
   plugins: [{ name: 'build-name', transformIndexHtml: (html) => html.replace('{{build}}', buildName(command === 'serve')) }],
   base: './', // Published in a subfolder
   server: { port: 5190, strictPort: true },
-  build: { target: 'esnext', chunkSizeWarningLimit: 2000 },
+  build: { target: 'esnext', chunkSizeWarningLimit: 2000, rollupOptions: { input: ['index.html', 'ljud.html'] } },
 }));
