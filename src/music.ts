@@ -76,9 +76,9 @@ export function createMusic() {
       fade('calm', 1, began, 2);
     },
     /** `near` is how many of the dead are awake on their way. */
-    update(near: number, isPaused: boolean, dt: number) {
+    update(near: number, isPaused: boolean, dt: number, isLost = false) {
       if (!began) return;
-      const wanted = isPaused ? MUSIC.paused : 1;
+      const wanted = isLost ? MUSIC.lost : isPaused ? MUSIC.paused : 1;
       if (wanted !== volume) all.gain.setTargetAtTime(MUSIC.volume * (volume = wanted), ctx!.currentTime, 0.25);
       if (isPaused) return;
       calmFor = near ? 0 : calmFor + dt;

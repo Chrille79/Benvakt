@@ -40,7 +40,7 @@ const PARTS: [string, Entry[]][] = [
     { name: 'Kulsprutan sköter sig själv', when: 'Ett skott i taget', sounds: ['gun'], seek: 'heavy gun single shot', play: async (z) => { for (let i = 0; i < 4; i++) { audio.shot(0, z); await wait(0.5); } } },
     { name: 'Kulsprutan överhettas', when: 'När den blir för varm', sounds: ['latch'], seek: 'steam hiss', play: p('latch', 1, 0.7) },
     { name: 'Haubitsen skjuter', when: 'Varje skott', files: ['howitzer'], from: 'EvanBoyerman', seek: 'cannon shot', play: (z) => audio.cannon(0, z) },
-    { name: 'Haubitsens nedslag', when: 'Där skottet landar', isCode: true, seek: 'explosion debris', play: (z) => audio.boom(0, z, 7.5 / 7) },
+    { name: 'Haubitsens nedslag', when: 'Där skottet landar', sounds: ['stone'], files: ['shellLands'], from: 'Pixabay', seek: 'explosion debris', play: (z) => audio.shellLands(0, z, 1) },
     { name: 'Katapulten skjuter', when: 'Varje kast', sounds: ['catapult', 'swing'], from: 'cetsoundcrew', seek: 'catapult launch', play: both(p('catapult', 1.1), p('swing', 0.4, 0.5)) },
     { name: 'Katapultens nedslag', when: 'Där stenen landar, och en gång till när den studsat', files: ['stoneLands'], from: 'LordSonny', seek: 'rock impact heavy', play: async (z) => { audio.stoneLands(0, z, 5.8 / 6, true); await wait(0.7); audio.stoneLands(0, z, (5.8 * 0.75) / 6, false); } },
     { name: 'Krypskytten skjuter', when: 'Varje skott', sounds: ['crossbow'], seek: 'crossbow shot', play: p('crossbow', 1.5) },
@@ -66,6 +66,7 @@ const PARTS: [string, Entry[]][] = [
     { name: 'En värdefull själ', when: 'Från rödögda och magiker', sounds: ['soul'], from: 'alonsotm', seek: 'magic chime', far: 0, play: p('soul', 0.34) },
     { name: 'Kyrkklockan', when: 'När natten börjar, varje minut och när de är inne', files: ['bell'], from: 'kgeshev', seek: 'church bell single', far: 0, play: () => audio.bell(1) },
     { name: 'Gryning', when: 'Tre slag när du har vunnit', files: ['bell'], from: 'kgeshev', seek: 'victory fanfare short', far: 0, play: () => audio.bell(3) },
+    { name: 'Du förlorar', when: 'När sista ljuset släcks. Gonggongen kommer samtidigt som texten', files: ['defeat'], from: 'Pixabay', seek: 'dark gong', far: 0, play: () => audio.defeat() },
     { name: 'Ett ljus släcks', when: 'När ett skelett tar sig in i kyrkan', sounds: ['punch'], seek: 'candle blow out', play: p('punch', 0.8, 0.7) },
   ]],
   ['Bygga och reparera', [
@@ -79,7 +80,8 @@ const PARTS: [string, Entry[]][] = [
     { name: 'En grind öppnas', when: 'Knarr och ett mörkt stön, långt bort', sounds: ['creak', 'moan'], seek: 'gate creak', far: 45, play: both(p('creak', 3, 0.6), p('moan', 4, 0.75, 1.2)) },
     { name: 'Gravstenar går sönder', when: 'När en explosion träffar dem', sounds: ['stone'], seek: 'stone break', play: p('stone', 0.8, 0.8) },
     { name: 'Staket och träd går sönder', when: 'När en explosion träffar dem', sounds: ['wood', 'metal'], seek: 'wood break', play: both(p('wood', 0.8, 0.8), p('metal', 0.8, 0.8)) },
-    { name: 'Åska', when: 'En eller ett par gånger i minuten', isCode: true, seek: 'thunder distant', far: 0, play: () => audio.thunder() },
+    { name: 'Åska nära', when: 'Strax efter blixten. Åskan hörs en eller ett par gånger i minuten, olika långt bort', files: ['thunder'], from: 'Pixabay', seek: 'thunder clap', far: 0, play: () => audio.thunder(0) },
+    { name: 'Åska långt bort', when: 'Ett par sekunder efter blixten', files: ['thunder'], from: 'Pixabay', seek: 'thunder distant', far: 0, play: () => audio.thunder(1) },
     { name: 'Vind', when: 'Hela tiden', isCode: true, seek: 'night wind loop', loop: 'wind' },
   ]],
   ['Musiken', [
@@ -89,7 +91,7 @@ const PARTS: [string, Entry[]][] = [
   ]],
 ];
 const MISSING: [string, string][] = [
-  ['När du förlorar', 'dark sting'], ['Nattdjur, till exempel en uggla', 'owl night'], ['Vattnet i bäcken', 'stream water loop'], ['Knapparna i menyn', 'ui click wood'], ['Du har inte råd', 'error soft'],
+  ['Nattdjur, till exempel en uggla', 'owl night'], ['Vattnet i bäcken', 'stream water loop'], ['Knapparna i menyn', 'ui click wood'], ['Du har inte råd', 'error soft'],
 ];
 const VERDICTS = ['Bra', 'Byt ut', 'Starkare', 'Svagare', 'Ljusare', 'Mörkare'];
 const OPPOSITE: Record<string, string> = { Bra: 'Byt ut', 'Byt ut': 'Bra', Starkare: 'Svagare', Svagare: 'Starkare', Ljusare: 'Mörkare', Mörkare: 'Ljusare' };

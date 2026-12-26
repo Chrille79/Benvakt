@@ -28,5 +28,14 @@ catapult: "catapult.wav" by cetsoundcrew, https://freesound.org/people/cetsoundc
   It is made from "Catapult" by Tristan_Lohengrin (CC-BY) and "Boink_v3" by simon.rue (CC0), https://freesound.org/s/61847/
   License: Creative Commons Attribution 4.0 (CC-BY 4.0), https://creativecommons.org/licenses/by/4.0/
   Changes: only the throw, cut out, mixed to mono, faded, volume changed. The game also changes its pitch.
+thunder: "Thunder Clap" by u_q2hb2391vb on Pixabay (sound 521194), https://pixabay.com
+  License: Pixabay Content License, https://pixabay.com/service/license-summary/ - it may not be passed on by itself, unchanged.
+  Changes: shortened, mixed to mono, faded, volume changed. The game also changes its pitch and dulls it when far away.
+shellLands: "blast-heard-through-wall-2" on Pixabay, https://pixabay.com
+  License: Pixabay Content License, https://pixabay.com/service/license-summary/ - it may not be passed on by itself, unchanged.
+  Changes: shortened, mixed to mono, faded, volume changed. The game also changes its pitch, and adds a low thump and falling stones.
+defeat: "Failure 4 with gong" from freesound_community on Pixabay (sound 69906), https://pixabay.com
+  License: Pixabay Content License, https://pixabay.com/service/license-summary/ - it may not be passed on by itself, unchanged.
+  Changes: shortened at both ends, the lowest rumble removed, mixed to mono, faded, volume changed.
 All other sounds: Kenney (www.kenney.nl), Impact Sounds and RPG Audio. License: Creative Commons Zero, CC0
 http://creativecommons.org/publicdomain/zero/1.0/

@@ -5,7 +5,7 @@ const FILES = [
   'impactBell_heavy_000', 'impactMetal_heavy_000', 'impactMetal_heavy_001', 'impactMetal_medium_000', 'impactPlank_medium_000', 'impactPlank_medium_001',
   'impactPlank_medium_002', 'impactPlank_medium_003', 'impactWood_light_000', 'impactWood_light_001', 'impactWood_light_002', 'impactWood_heavy_000',
   'impactWood_heavy_001', 'impactMining_000', 'impactMining_001', 'impactMining_002', 'impactPunch_heavy_000', 'impactPunch_heavy_001', 'creak1', 'creak2',
-  'metalLatch', 'metalClick', 'swing-1', 'swing-2', 'swing-3', 'swing-4', 'crossbow-1', 'crossbow-2', 'crossbowHit', 'soul', 'howitzer', 'stoneLands', 'catapult', 'bell',
+  'metalLatch', 'metalClick', 'swing-1', 'swing-2', 'swing-3', 'swing-4', 'crossbow-1', 'crossbow-2', 'crossbowHit', 'soul', 'howitzer', 'stoneLands', 'shellLands', 'catapult', 'thunder', 'defeat', 'bell',
   'gun-1', 'gun-2', 'gun-3', 'gun-4', 'gunTail',
   'bones-1', 'bones-2', 'bones-3', 'bones-4', 'bonesBig',
   'moan-1', 'moan-2', 'moan-3', 'moan-4', 'moan-5', 'moan-6', 'moan-7',
@@ -39,6 +39,7 @@ export function createAudio() {
   let out: AudioNode;
   let noise: AudioBuffer;
   let breeze: GainNode;
+  let ending: GainNode | null = null;
   const buffers = new Map<string, AudioBuffer>();
   const ear = { x: 0, z: 0, yaw: 0 };
   const last = new Map<string, number>();
@@ -154,25 +155,12 @@ export function createAudio() {
     cannon: (x: number, z: number) => heavy('howitzer', x, z, 1, 1, 0.6),
     /** The stone of the catapult when it lands. The second time, after it has bounced, there is less of it. */
     stoneLands: (x: number, z: number, size: number, isFirst: boolean) => heavy('stoneLands', x, z, (isFirst ? 1.1 : 0.6) * size, isFirst ? 0.95 : 1.2, isFirst ? 0.8 : 0.3),
-    boom(x: number, z: number, size: number) {
-      if (!ctx) return;
-      const { node, d } = place(x, z, 0.95 * size, 34);
-      const t = ctx.currentTime + d / 340; // You see it before you hear it
-      const src = ctx.createBufferSource();
-      src.buffer = noise;
-      src.playbackRate.value = rand(0.5, 0.7);
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(3600 / (1 + d / 25), t);
-      filter.frequency.exponentialRampToValueAtTime(70, t + 1.3);
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0, t);
-      env.gain.linearRampToValueAtTime(1, t + 0.006);
-      env.gain.exponentialRampToValueAtTime(0.001, t + 1.5 + size);
-      src.connect(filter).connect(env).connect(node);
-      src.start(t, rand(0, 1));
-      src.stop(t + 2.8);
-      thump(node, t, 1.1);
+    /** The shell of the howitzer when it lands, and what it throws up. */
+    shellLands(x: number, z: number, size: number) {
+      heavy('shellLands', x, z, 1.25 * size, 0.92, 1.1);
+      const late = Math.hypot(x - ear.x, z - ear.z) / 340;
+      this.play('stone', x, z, 0.5 * size, 0.7, 0, late + 0.12);
+      this.play('stone', x, z, 0.3 * size, 0.9, 0, late + 0.3);
     },
     /** One shot from the machine gun, or with `isLast` the echo when it falls silent. */
     shot(x: number, z: number, isLast = false) {
@@ -242,8 +230,40 @@ export function createAudio() {
         hum.stop(t + 5);
       }
     },
-    thunder() {
-      this.boom(ear.x + 60, ear.z - 60, 2.2);
+    /** The church is dark. The gong in it comes after 2.5 seconds, together with the text. */
+    defeat() {
+      const buffer = buffers.get('defeat');
+      this.hush();
+      if (!ctx || !buffer) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      ending = ctx.createGain();
+      ending.gain.value = 0.9;
+      src.connect(ending).connect(out);
+      src.start();
+    },
+    /** A new night does not wait for the last one to ring out. */
+    hush() {
+      ending?.gain.setTargetAtTime(0, ctx!.currentTime, 0.15);
+      ending = null;
+    },
+    /** `far` from 0 to 1: the farther away, the later after the flash, the weaker and the duller. */
+    thunder(far = Math.random()) {
+      const buffer = buffers.get('thunder');
+      if (!ctx || !buffer) return;
+      const t = ctx.currentTime + 0.25 + far * 2;
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.value = rand(0.88, 1.02) - far * 0.12;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 9000 * 0.08 ** far;
+      const level = ctx.createGain();
+      level.gain.value = 0.8 - far * 0.35;
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = rand(-0.6, 0.6);
+      src.connect(filter).connect(level).connect(pan).connect(out);
+      src.start(t);
     },
   };
 }

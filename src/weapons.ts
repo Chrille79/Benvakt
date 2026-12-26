@@ -161,7 +161,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     night.flash(x, y + 2.6, z, 60 * radius, 0xff9038, 5.5);
     night.pushFog(x, y, z, radius * 1.7);
     if (kind === 'catapult') audio.stoneLands(x, z, radius / 6, isFirst);
-    else audio.boom(x, z, radius / 7);
+    else audio.shellLands(x, z, radius / 7.5);
     fx.rumble(radius / 9, x, z, listener);
     hooks.onBlast(x, z, killed, radius, isCrewed);
   };

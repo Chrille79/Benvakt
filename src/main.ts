@@ -412,6 +412,7 @@ async function main() {
     messageTimer = 0;
     $('#menu').hidden = true;
     $('#hud').hidden = false;
+    audio.hush();
     audio.bell(1);
   };
   const showEnd = (title: string, text: string, button: string) => {
@@ -611,6 +612,7 @@ async function main() {
         candles = 0;
         phase = 'lost';
         endTimer = 2.5;
+        audio.defeat();
         goUp();
       } else if (clock >= NIGHT.seconds) {
         phase = 'won';
@@ -842,7 +844,7 @@ async function main() {
     horde.draw();
     if (seat === null) Object.assign(audio.ear, { x: above.x, z: above.z + 14, yaw: Math.PI });
     else Object.assign(audio.ear, { x: posts[seat].x, z: posts[seat].z, yaw: w ? w.yaw : sniper.yaw });
-    audio.music.update(phase === 'play' ? horde.list.length : 0, paused, real);
+    audio.music.update(phase === 'play' ? horde.list.length : 0, paused, real, phase === 'lost');
   };
   const render = () => night.pipeline.render();
 

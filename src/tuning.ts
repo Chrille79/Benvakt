@@ -106,7 +106,7 @@ export const SNIPER = {
 export const GRAVITY = 22;
 export const MUSIC = {
   volume: 0.5,
-  paused: 0.35,
+  paused: 0.35, lost: 0.12,
   many: 45, // So many make it a battle
   few: 22, // And with fewer than this it no longer is
   linger: 4, // Seconds without anybody before it is calm again
