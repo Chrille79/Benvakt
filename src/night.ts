@@ -12,7 +12,7 @@ import type { Lamp } from './scenery';
 import { damp } from './util';
 
 export const FOG_LAYER = 10;
-const LAMP_LIGHTS = 7;
+const LAMP_LIGHTS = 9;
 
 /** Sky, moon, fog and lamps, and the picture that comes out of it. */
 export function createNight(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, lamps: Lamp[]) {
@@ -20,6 +20,8 @@ export function createNight(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
   const dawn = uniform(0);
   const hurt = uniform(0);
   const flashUniform = uniform(0);
+  /** Thin when one looks from above, so that the whole field is seen. */
+  const density = uniform(0.006);
 
   // ------------------------------------------------------------ Sky
   const sky = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
@@ -27,7 +29,7 @@ export function createNight(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
     const dir: any = normalize(positionWorld.sub(cameraPosition));
     const moonDir = vec3(MOON_DIR.x, MOON_DIR.y, MOON_DIR.z);
     const up = dir.y.max(0);
-    const night = mix(vec3(0.05, 0.105, 0.19), vec3(0.008, 0.014, 0.045), smoothstep(0, 0.55, up));
+    const night = mix(vec3(0.028, 0.06, 0.115), vec3(0.005, 0.009, 0.03), smoothstep(0, 0.55, up));
     const morning = mix(vec3(1.0, 0.42, 0.2), vec3(0.2, 0.3, 0.55), smoothstep(0, 0.5, up));
     const base: any = mix(night, morning, dawn).toVar();
     // The moon: a big one, with seas
@@ -37,11 +39,11 @@ export function createNight(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
     const isFront = dot(dir, moonDir).greaterThan(0);
     const disc = float(1).sub(smoothstep(0.97, 1.0, r)).mul(isFront.select(1, 0));
     const seas = mx_fractal_noise_float(vec3(local.mul(1.6), 3.7), 4).mul(0.5).add(0.62).clamp(0.38, 1);
-    const halo = exp(r.negate().mul(1.35)).mul(0.9).add(exp(r.negate().mul(0.4)).mul(0.16)).mul(isFront.select(1, 0));
+    const halo = exp(r.negate().mul(1.5)).mul(0.42).add(exp(r.negate().mul(0.4)).mul(0.07)).mul(isFront.select(1, 0));
     const stars = smoothstep(0.71, 0.8, mx_noise_float(dir.mul(95))).mul(smoothstep(0.08, 0.4, up)).mul(0.9);
     base.addAssign(vec3(0.5, 0.68, 1).mul(halo).mul(float(1).sub(dawn.mul(0.8))));
     base.addAssign(stars.mul(float(1).sub(disc)).mul(float(1).sub(dawn)));
-    base.assign(mix(base, vec3(1.0, 0.95, 0.8).mul(seas).mul(1.7), disc.mul(float(1).sub(dawn.mul(0.75)))));
+    base.assign(mix(base, vec3(1.0, 0.95, 0.8).mul(seas).mul(1.0), disc.mul(float(1).sub(dawn.mul(0.75)))));
     // Thin clouds that slide in front of it
     const drift = vec3(dir.x.div(up.add(0.22)).mul(1.3).add(time.mul(0.012)), dir.z.div(up.add(0.22)).mul(1.3), time.mul(0.006));
     const cloud = smoothstep(0.02, 0.55, mx_fractal_noise_float(drift, 4)).mul(smoothstep(0.02, 0.2, up));
@@ -55,18 +57,18 @@ export function createNight(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
   dome.renderOrder = -10;
   scene.add(dome);
 
-  const haze = mix(vec3(0.026, 0.05, 0.088), vec3(0.42, 0.3, 0.26), dawn);
-  scene.fogNode = fog(haze as any, densityFogFactor(float(0.0165)) as any);
+  const haze = mix(vec3(0.014, 0.029, 0.054), vec3(0.42, 0.3, 0.26), dawn);
+  scene.fogNode = fog(haze as any, densityFogFactor(density as any) as any);
 
   // ------------------------------------------------------------ Light
-  const moon = new THREE.DirectionalLight(0x9dbdff, 2.5);
+  const moon = new THREE.DirectionalLight(0x9dbdff, 1.35);
   moon.castShadow = true;
   moon.shadow.mapSize.set(2048, 2048);
   moon.shadow.bias = -0.0006;
   moon.shadow.normalBias = 0.05;
-  Object.assign(moon.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 220 });
+  Object.assign(moon.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 260 });
   moon.layers.enable(FOG_LAYER);
-  const ambient = new THREE.HemisphereLight(0x5876b8, 0x241c2c, 0.85);
+  const ambient = new THREE.HemisphereLight(0x5876b8, 0x241c2c, 0.55);
   scene.add(moon, moon.target, ambient);
 
   const lampLights = Array.from({ length: LAMP_LIGHTS }, () => {
@@ -138,8 +140,9 @@ export function createNight(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
   const focus = new THREE.Vector3();
   let lightning = 0;
   let clock = 0;
+  let wide = 48; // Metres to each side that have shadows and fog
   return {
-    moon, pipeline, dawn, hurt, fogPass, fogBox,
+    moon, pipeline, dawn, hurt, density, fogPass, fogBox,
     flash(x: number, y: number, z: number, power: number, color = 0xffa040, fade = 8) {
       const f = flashes[nextFlash++ % flashes.length];
       f.light.position.set(x, y, z);
@@ -152,20 +155,26 @@ export function createNight(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
     },
     lightning: () => void (lightning = 1),
     /** Everything follows whoever is in the picture: shadows, lamps and fog. */
-    update(dt: number, at: THREE.Vector3, dawnLevel: number) {
+    update(dt: number, at: THREE.Vector3, dawnLevel: number, reach = 48) {
+      if (reach !== wide) {
+        wide = reach;
+        Object.assign(moon.shadow.camera, { left: -wide, right: wide, top: wide, bottom: -wide });
+        moon.shadow.camera.updateProjectionMatrix();
+        fogBox.scale.set(wide / 48, 1, wide / 48);
+      }
       clock += dt;
       dawn.value = dawnLevel;
       dome.position.copy(camera.position);
-      const step = 96 / 2048; // Whole texels, or the shadows crawl
+      const step = (wide * 2) / 2048; // Whole texels, or the shadows crawl
       focus.set(Math.round(at.x / step) * step, 0, Math.round(at.z / step) * step);
       moon.target.position.copy(focus);
-      moon.position.copy(focus).addScaledVector(MOON_DIR, 110);
+      moon.position.copy(focus).addScaledVector(MOON_DIR, 130);
       lightning = Math.max(0, lightning - dt * 1.6);
       const strike = lightning > 0 ? Math.pow(lightning, 2) * (Math.sin(clock * 55) > -0.3 ? 1 : 0.25) : 0;
       flashUniform.value = strike;
       moon.color.setHex(0x9dbdff).lerp(new THREE.Color(0xffa060), dawnLevel);
-      moon.intensity = 2.5 + strike * 11 + dawnLevel * 1.6;
-      ambient.intensity = 0.85 + strike * 2 + dawnLevel * 2.2;
+      moon.intensity = 1.35 + strike * 11 + dawnLevel * 1.6;
+      ambient.intensity = 0.55 + strike * 2 + dawnLevel * 2.2;
       thickness.value = 1 - dawnLevel * 0.55;
       // It stays below, so that the cliffs rise out of it
       floorY.value += (heightAt(at.x, at.z) - 0.3 - floorY.value) * damp(3, dt || 0.016);
@@ -191,7 +200,7 @@ export function createNight(renderer: THREE.WebGPURenderer, scene: THREE.Scene, 
           }
         }
         const flicker = 0.88 + 0.12 * Math.sin(clock * 9 + s.light.position.x * 7) * Math.sin(clock * 13.7 + s.light.position.z);
-        s.light.intensity = s.lamp ? s.level * s.lamp.power * 34 * flicker * (1 - dawnLevel * 0.7) : 0;
+        s.light.intensity = s.lamp ? s.level * s.lamp.power * 44 * flicker * (1 - dawnLevel * 0.7) : 0;
       }
     },
   };

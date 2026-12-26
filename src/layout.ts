@@ -1,30 +1,16 @@
 import * as THREE from 'three/webgpu';
-import { smoothstep } from './util';
+import { clamp, lerp, smoothstep } from './util';
 
-// What stands where. x is east and z is south. One starts in the south-west and sees the church on the height in the middle,
-// but its edge is too steep: the way there goes north, east, south again, and in where the edge ends.
+// What stands where. x is east and z is south. The dead rise in the graveyard in the north and walk down three roads that never
+// meet. Each has its own gate, its own way over the stream and its own door into the church in the south.
 
-export const WORLD_RADIUS = 80;
-/** Behind the church, seen from where the night begins. */
+export const WORLD_RADIUS = 100;
+/** Behind the graveyard, seen from the church. */
 export const MOON_DIR = new THREE.Vector3(0.44, 0.33, -0.83).normalize();
-export const CHURCH = { x: -1, z: -17, rot: 0 };
-export const CRYPT = { x: 1, z: -66 };
-/** The graveyard, half way along the western side. */
-export const YARD = { x: -51, z: 0, half: 16 };
-export const VILLAGE = { x: 53, z: -10, r: 20 };
-
-/** The edge of the height, from the south-west, round the north, and to where it ends in the south-east. */
-export const EDGE: [number, number][] = [
-  [-25, 135], [-25, 78], [-22, 53], [-19, 31], [-19, 14], [-24, -3], [-27, -20], [-21, -37], [-7, -34], [10, -35], [27, -34], [28, -23], [23, -9], [22, 10], [21, 28], [26, 36], [38, 41],
-];
-export const TOP = 7.5;
-/** And so much higher where the church stands. */
-const CROWN = 2.5;
-
-/** Shows the way. Nobody has to follow it. */
-export const TRAIL: [number, number][] = [
-  [-45, 61], [-53, 46], [-46, 31], [-51, 16], [-51, -16], [-44, -33], [-36, -50], [-14, -55], [8, -51], [30, -55], [48, -42], [48, -22], [55, -4], [50, 14], [54, 30], [42, 47], [20, 52], [3, 43], [-1, 26], [-1, -7],
-];
+export const CHURCH = { x: 0, z: 67, rot: Math.PI };
+export const YARD = { x: 0, z: -75, w: 38, d: 9 };
+/** Where the sniper lies. */
+export const HILL = { x: -26, z: 6, height: 8.5, r: 15 };
 
 type Line = [number, number][];
 /** How far it is to a line, and how far along it that is. */
@@ -58,39 +44,89 @@ export const pointOn = (line: Line, at: number) => {
     at -= long;
   }
 };
-export const pathDistance = (x: number, z: number) => along(x, z, TRAIL).distance;
 
-const inner: Line = [...EDGE, [46, 44], [62, 62], [62, 135]];
-/** Inside the edge: on the height, or on the slope up to it. */
-export const isInner = (x: number, z: number) => {
+/** Where the stream runs, from west to east. */
+export const streamAt = (x: number) => 28 + Math.sin(x * 0.055 + 0.6) * 1.8;
+
+export interface Road {
+  name: string;
+  line: Line;
+  long: number;
+  width: number; // Half of what is trodden
+  lane: number; // How far to the sides they walk
+  /** Where they walk closer together: so far along, and how far to the sides. */
+  narrow: [at: number, lane: number][];
+  crossing: { x: number; z: number; kind: 'ford' | 'stone' | 'plank'; w: number };
+  /** The arch in the fence of the churchyard. */
+  arch: { x: number; z: number };
+}
+const road = (name: string, line: Line, width: number, lane: number, kind: 'ford' | 'stone' | 'plank', w: number, arch: { x: number; z: number }): Road => {
+  const x = line.find(([, z]) => z === 28)![0];
+  const crossing = { x, z: streamAt(x), kind, w };
+  return {
+    name, line, width, lane, crossing, arch, long: along(0, 0, line).long,
+    narrow: [[along(line[1][0], YARD.z + YARD.d, line).at, 1], ...(kind === 'ford' ? [] : [[along(x, crossing.z, line).at, w / 2 - 0.9] as [number, number]]), [along(arch.x, arch.z, line).at, 1]],
+  };
+};
+export const ROADS: Road[] = [
+  road('Vänster', [[-27.5, -82], [-27.5, -55], [-52.5, -40], [-40, -15], [-55, 5], [-47.5, 28], [-42.5, 47], [-7, 67]], 2.6, 2.3, 'ford', 7, { x: -29, z: 54.6 }),
+  road('Mitten', [[0, -82], [0, -50], [-12.5, -32.5], [10, -12.5], [0, 7.5], [0, 28], [0, 59]], 3.7, 3.2, 'stone', 7.4, { x: 0, z: 52 }),
+  road('Höger', [[27.5, -82], [27.5, -55], [52.5, -40], [40, -17.5], [57.5, 5], [47.5, 28], [42.5, 47], [7, 67]], 1.8, 1.5, 'plank', 3.6, { x: 29, z: 54.6 }),
+];
+/** How far outside the trodden part of the nearest road. */
+export const offRoads = (x: number, z: number) => Math.min(...ROADS.map((r) => along(x, z, r.line).distance - r.width));
+export const inYard = (x: number, z: number, room = 0) => Math.abs(x - YARD.x) < YARD.w + room && Math.abs(z - YARD.z) < YARD.d + room;
+
+/** The ground itself, with the stream dug into it. */
+export function groundAt(x: number, z: number): number {
+  const rolling = Math.sin(x * 0.07 + 1.3) * Math.cos(z * 0.06) * 0.9 + Math.sin(x * 0.03 - z * 0.045) * 0.9;
+  const yard = smoothstep(0, 10, Math.max(Math.abs(x - YARD.x) - YARD.w, Math.abs(z - YARD.z) - YARD.d));
+  const church = 1 - smoothstep(12, 24, Math.hypot(x - CHURCH.x, z - CHURCH.z));
+  const toStream = Math.abs(z - streamAt(x));
+  const bank = smoothstep(4, 16, toStream);
+  const dug = 1 - smoothstep(1.6, 4.2, toStream);
+  // Shallow at the ford
+  const deep = lerp(0.75, 1.5, smoothstep(4, 9, Math.abs(x - ROADS[0].crossing.x)));
+  const hill = HILL.height * (1 - smoothstep(3.5, HILL.r, Math.hypot(x - HILL.x, z - HILL.z)));
+  return rolling * yard * bank * (1 - church) + church * 1.2 + hill - dug * deep;
+}
+export const WATER = -0.42;
+export const isWet = (x: number, z: number) => Math.abs(z - streamAt(x)) < 3.2;
+/** Half the length of a bridge. */
+export const SPAN = 5.2;
+/** What one walks on: the ground, or a bridge. */
+export function heightAt(x: number, z: number): number {
+  const ground = groundAt(x, z);
+  for (const { crossing: c } of ROADS) {
+    if (c.kind === 'ford' || Math.abs(x - c.x) > c.w / 2 || Math.abs(z - c.z) > SPAN) continue;
+    return Math.max(ground, deckAt(z - c.z, c.kind));
+  }
+  return ground;
+}
+/** A bridge is a little higher in the middle. */
+export const deckAt = (from: number, kind: 'stone' | 'plank' | 'ford') => (kind === 'stone' ? 0.85 : 0.4) * Math.cos((clamp(from / SPAN, -1, 1) * Math.PI) / 2) ** 0.8 + 0.06;
+
+/** Open ground, with woods all around it. */
+const FIELD: Line = [[-42, -62], [42, -62], [65, -48], [71, -20], [69, 20], [63, 52], [40, 77], [-40, 77], [-68, 58], [-75, 22], [-74, -22], [-63, -50]];
+export const onField = (x: number, z: number) => {
   let isIn = false;
-  for (let i = 0, k = inner.length - 1; i < inner.length; k = i++) {
-    const [ax, az] = inner[i];
-    const [bx, bz] = inner[k];
+  for (let i = 0, k = FIELD.length - 1; i < FIELD.length; k = i++) {
+    const [ax, az] = FIELD[i];
+    const [bx, bz] = FIELD[k];
     if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) isIn = !isIn;
   }
   return isIn;
 };
-export const edgeDistance = (x: number, z: number) => along(x, z, EDGE).distance;
-export const inYard = (x: number, z: number, room = 0) => Math.max(Math.abs(x - YARD.x), Math.abs(z - YARD.z)) < YARD.half + room;
+/** Small woods in the middle of it, so that nobody sees everything. */
+export const GROVES = [{ x: 28, z: 2, r: 7.5 }, { x: 20, z: -41, r: 7 }, { x: -62, z: 14, r: 5 }];
 
-export const START = { x: TRAIL[0][0], z: TRAIL[0][1], yaw: Math.atan2(CHURCH.x - TRAIL[0][0], CHURCH.z - TRAIL[0][1]) };
-
-/** The ground inside is as high as the edge. It slopes down only to the opening in the south-east. */
-export function heightAt(x: number, z: number): number {
-  const rolling = Math.sin(x * 0.07 + 1.3) * Math.cos(z * 0.06) * 1.1 + Math.sin(x * 0.03 - z * 0.045) * 1.3;
-  const flat = smoothstep(YARD.half - 3, YARD.half + 8, Math.max(Math.abs(x - YARD.x), Math.abs(z - YARD.z)));
-  const outside = rolling * flat;
-  if (z < -40 || x < -30 || x > 46 || !isInner(x, z)) return outside;
-  const up = 1 - smoothstep(2, 40, x - Math.max(0, 34 - z) * 1.2);
-  const high = (TOP + CROWN * (1 - smoothstep(0, 40, z))) * up;
-  const rim = smoothstep(0, 3, edgeDistance(x, z));
-  return outside + (high - outside * up) * rim;
-}
-
-export const WEAPON_SPOTS: { kind: 'catapult' | 'howitzer' | 'gatling'; x: number; z: number; yaw: number }[] = [
-  { kind: 'catapult', x: -45, z: 8, yaw: Math.PI },
-  { kind: 'howitzer', x: -12, z: -62, yaw: Math.PI / 2 },
-  { kind: 'gatling', x: 45, z: 1, yaw: 0 },
-  { kind: 'catapult', x: 9, z: 41, yaw: Math.PI },
+export const WEAPON_SPOTS: { kind: 'catapult' | 'howitzer' | 'gatling'; name: string; x: number; z: number; yaw: number }[] = [
+  { kind: 'howitzer', name: 'Haubitsen', x: -29, z: -36, yaw: 2.4 },
+  { kind: 'catapult', name: 'Vänster katapult', x: -22.5, z: 45, yaw: Math.PI },
+  { kind: 'catapult', name: 'Höger katapult', x: 23.5, z: 45, yaw: Math.PI },
+  { kind: 'gatling', name: 'Vänster kulspruta', x: -60, z: 47, yaw: 2.6 },
+  { kind: 'gatling', name: 'Främre kulspruta', x: -19, z: -13, yaw: Math.PI },
+  { kind: 'gatling', name: 'Höger kulspruta', x: 26, z: 18, yaw: Math.PI },
 ];
+/** Nothing stands here yet. */
+export const EMPTY_SPOTS = [{ x: -63, z: -14 }, { x: 24, z: -17.5 }, { x: 62, z: -22 }];

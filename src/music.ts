@@ -75,7 +75,7 @@ export function createMusic() {
       play('calm', began, 0);
       fade('calm', 1, began, 2);
     },
-    /** `near` is how many of the dead are awake around the hero. */
+    /** `near` is how many of the dead are awake on their way. */
     update(near: number, isPaused: boolean, dt: number) {
       if (!began) return;
       const wanted = isPaused ? MUSIC.paused : 1;

@@ -7,14 +7,15 @@ import { heightAt, WEAPON_SPOTS } from './layout';
 import type { Collider, Nav } from './nav';
 import type { Night } from './night';
 import type { Scenery } from './scenery';
-import { CRANK_SECONDS, CREW, GRAVITY, WEAPONS, type WeaponKind } from './tuning';
-import { angleDiff, clamp, damp, lerp, rand } from './util';
+import { ALONE, CREW, GRAVITY, MEND, WEAPONS, type WeaponKind } from './tuning';
+import { angleDiff, clamp, damp, rand } from './util';
 import { createCatapult, createGatling, createHowitzer, type WeaponModel } from './weaponModels';
 
 const ANGLE = { catapult: 0.78, howitzer: 1.02 }; // Radians above the horizon
 
 export interface Weapon {
   kind: WeaponKind;
+  name: string;
   model: WeaponModel;
   x: number;
   y: number;
@@ -23,11 +24,9 @@ export interface Weapon {
   pitch: number; // The machine gun only
   range: number;
   hp: number;
-  ammo: number;
-  ammoTimer: number;
+  mending: number; // Seconds left until it is whole again
+  siege: number; // How many stand around it
   cooldown: number;
-  crank: number; // Seconds left of shooting by itself
-  charge: number;
   heat: number;
   jammed: boolean;
   recoil: number;
@@ -40,14 +39,12 @@ export interface Weapon {
   think: number;
   collider: Collider;
   hurtFlash: number;
-  guard: number;
-  slam: number; // Seconds until the next shock wave
 }
 
 interface Shot { mesh: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; kind: 'catapult' | 'howitzer'; bounces: number; age: number; crewed: boolean }
 
 export interface Hooks {
-  onBlast: (x: number, z: number, killed: number, size: number) => void;
+  onBlast: (x: number, z: number, killed: number, size: number, isCrewed: boolean) => void;
   onBroken: (w: Weapon) => void;
 }
 
@@ -58,9 +55,9 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     scene.add(model.group);
     const def = WEAPONS[spot.kind];
     list.push({
-      kind: spot.kind, model, x: spot.x, z: spot.z, y: heightAt(spot.x, spot.z), yaw: spot.yaw, pitch: 0, range: def.minRange + 12, hp: def.hp, ammo: def.ammo, ammoTimer: 0,
-      cooldown: 0, crank: 0, charge: 0, heat: 0, jammed: false, recoil: 0, recoilSpeed: 0, hop: 0, spin: 0, arm: 0, manned: false, target: null, think: 0,
-      collider: nav.add(spot.x, spot.z, spot.kind === 'gatling' ? 0.95 : 1.35), hurtFlash: 0, guard: 0, slam: 0,
+      kind: spot.kind, name: spot.name, model, x: spot.x, z: spot.z, y: heightAt(spot.x, spot.z), yaw: spot.yaw, pitch: 0, range: def.minRange + 12, hp: def.hp, mending: 0, siege: 0,
+      cooldown: 0, heat: 0, jammed: false, recoil: 0, recoilSpeed: 0, hop: 0, spin: 0, arm: 0, manned: false, target: null, think: 0,
+      collider: nav.add(spot.x, spot.z, spot.kind === 'gatling' ? 0.95 : 1.35), hurtFlash: 0,
     });
   }
 
@@ -113,7 +110,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     return out.set(Math.sin(yaw) * Math.cos(a), Math.sin(a), Math.cos(yaw) * Math.cos(a)).multiplyScalar(speed);
   };
 
-  const explode = (x: number, z: number, radius: number, damage: number) => {
+  const explode = (x: number, z: number, radius: number, damage: number, isCrewed: boolean) => {
     const y = heightAt(x, z);
     let killed = 0;
     for (const s of [...horde.list]) {
@@ -134,7 +131,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     night.pushFog(x, y, z, radius * 1.7);
     audio.boom(x, z, radius / 7);
     fx.rumble(radius / 9, x, z, listener);
-    hooks.onBlast(x, z, killed, radius);
+    hooks.onBlast(x, z, killed, radius, isCrewed);
   };
 
   const launch = (w: Weapon, range: number, yaw: number) => {
@@ -154,10 +151,8 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
 
   const fire = (w: Weapon, range: number, yaw: number) => {
     const def = WEAPONS[w.kind];
-    if (w.cooldown > 0 || w.ammo < 1 || w.hp <= 0) return false;
-    w.ammo--;
-    w.cooldown = w.manned ? def.reload : def.autoReload;
-    if (w.manned) horde.shove(w.x, w.z, CREW.shove[w.kind as 'catapult' | 'howitzer'], 13, 0.7);
+    if (w.cooldown > 0 || w.hp <= 0) return false;
+    w.cooldown = w.manned ? def.reload : ALONE.reload[w.kind];
     if (w.kind === 'howitzer') {
       launch(w, range, yaw);
       muzzleOf(w, from);
@@ -185,10 +180,9 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
   /** One bullet. It stops at the first skeleton in the way. */
   const shootBullet = (w: Weapon) => {
     const def = WEAPONS.gatling;
-    w.cooldown = w.manned ? def.reload : def.autoReload;
-    w.ammo--;
+    w.cooldown = w.manned ? def.reload : ALONE.reload.gatling;
     muzzleOf(w, from);
-    const yaw = w.yaw + rand(-0.016, 0.016) * (w.manned ? 1 : 2.4);
+    const yaw = w.yaw + (w.manned ? rand(-0.016, 0.016) : rand(-ALONE.spread, ALONE.spread));
     const pitch = w.pitch + rand(-0.011, 0.011);
     dir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     let best: Skeleton | null = null;
@@ -219,7 +213,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     if (best) {
       killed = horde.hit(best, def.damage * (w.manned ? CREW.damage : 1), dir.x * 7, 3, dir.z * 7, 1.8);
       fx.puff({ x: v.x, y: v.y, z: v.z, size: 0.35, grow: 1.5, life: 0.22, r: 3, g: 1.6, b: 0.7, alpha: 0.8, heat: 0.8 });
-      if (killed) hooks.onBlast(best.x, best.z, 1, 1);
+      if (killed) hooks.onBlast(best.x, best.z, 1, 1, w.manned);
     }
     if (Math.random() < 0.6) fx.puff({ x: from.x, y: from.y, z: from.z, vx: dir.x * 5, vy: dir.y * 5, vz: dir.z * 5, size: rand(0.3, 0.6), grow: 4, life: 0.06, r: 8, g: 4, b: 1.2, alpha: 1, heat: 0.95 });
     if (Math.random() < 0.25) fx.puff({ x: from.x, y: from.y, z: from.z, vy: 0.7, size: 0.3, grow: 1, life: 0.9, alpha: 0.18 });
@@ -234,7 +228,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     if (w.manned) fx.shake.trauma = Math.max(fx.shake.trauma, 0.3);
   };
 
-  /** What an unattended weapon shoots at: the thickest crowd, but never close to the hero. */
+  /** What an unattended weapon shoots at: the thickest crowd, or for the machine gun the nearest. */
   const chooseTarget = (w: Weapon) => {
     const def = WEAPONS[w.kind];
     let best: Skeleton | null = null;
@@ -243,7 +237,6 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
       const s = horde.list[Math.floor(Math.random() * horde.list.length)];
       const d = Math.hypot(s.x - w.x, s.z - w.z);
       if (d < def.minRange || d > def.maxRange || s.state === 'spawn') continue;
-      if (def.blast && Math.hypot(s.x - listener.x, s.z - listener.z) < def.blast + 1.5) continue;
       let score = -d * (w.kind === 'gatling' ? 1 : 0.12);
       if (def.blast) for (let j = 0; j < horde.list.length; j += 2) if (Math.hypot(horde.list[j].x - s.x, horde.list[j].z - s.z) < def.blast) score++;
       if (score > bestScore) {
@@ -256,52 +249,30 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
 
   const weapons = {
     list, explode,
-    nearest(x: number, y: number, z: number, within: number): Weapon | null {
-      let best: Weapon | null = null;
-      for (const w of list) {
-        const d = Math.hypot(w.x - x, w.z - z);
-        if (d < within && Math.abs(w.y - y) < 2.5) {
-          within = d;
-          best = w;
-        }
-      }
-      return best;
-    },
     hurt(w: Weapon, damage: number) {
-      if (w.hp <= 0 || w.guard > 0) return;
-      w.guard = CREW.guard;
+      if (w.hp <= 0) return;
       w.hp -= damage;
       w.hurtFlash = 1;
       audio.play('metal', w.x, w.z, 0.6, 0.8, 0.12);
       if (w.hp > 0) return;
       w.hp = 0;
-      w.crank = 0;
+      w.mending = MEND;
       audio.play('wood', w.x, w.z, 1, 0.6);
       fx.rubble('wood', w.x, w.y, w.z, 0.5, w.x - 1, w.z);
       hooks.onBroken(w);
     },
-    /** Somebody jumps in, and whoever stood around it flies. */
+    /** Somebody takes over. */
     board(w: Weapon) {
       w.manned = true;
-      w.cooldown = 0;
-      if (w.slam > 0) return;
-      w.slam = CREW.slam.wait;
-      horde.shove(w.x, w.z, CREW.slam.radius, CREW.slam.power, 1.3);
-      fx.wave(w.x, w.y, w.z, CREW.slam.radius);
-      fx.dirt(w.x, w.y, w.z, 26);
-      fx.rumble(0.55, w.x, w.z, listener);
-      night.pushFog(w.x, w.y, w.z, CREW.slam.radius);
-      w.hop = 1;
-      audio.play('wood', w.x, w.z, 1, 0.55);
-      audio.boom(w.x, w.z, 0.4);
-    },
-    repair(w: Weapon) {
-      w.hp = Math.min(WEAPONS[w.kind].hp, w.hp + WEAPONS[w.kind].hp / 3 + 1);
+      w.cooldown = Math.min(w.cooldown, 0.25);
+      w.pitch = 0;
+      w.hop = 0.5;
+      audio.play('latch', w.x, w.z, 0.9, 1);
     },
     reset() {
       list.forEach((w, i) => {
         const def = WEAPONS[w.kind];
-        Object.assign(w, { hp: def.hp, ammo: def.ammo, cooldown: 0, crank: 0, charge: 0, heat: 0, jammed: false, manned: false, yaw: WEAPON_SPOTS[i].yaw, pitch: 0 });
+        Object.assign(w, { hp: def.hp, mending: 0, siege: 0, cooldown: 0, heat: 0, jammed: false, manned: false, yaw: WEAPON_SPOTS[i].yaw, pitch: 0 });
       });
       for (const s of shots) scene.remove(s.mesh);
       shots.length = 0;
@@ -311,7 +282,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
       w.yaw += turn;
       if (w.kind === 'gatling') {
         w.pitch = clamp(w.pitch + tilt, -0.8, 0.3);
-        if (trigger && !w.jammed && w.ammo >= 1) {
+        if (trigger && !w.jammed && w.hp > 0) {
           w.spin = Math.min(38, w.spin + dt * 160);
           for (let i = 0; i < 3 && w.cooldown <= 0 && w.spin > 14 && !w.jammed; i++) {
             const left = w.cooldown;
@@ -322,45 +293,30 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
         return;
       }
       const def = WEAPONS[w.kind];
-      if (w.kind === 'howitzer') {
-        w.range = clamp(w.range * Math.exp(tilt * 2.1), def.minRange, def.maxRange);
-        if (trigger) fire(w, w.range, w.yaw);
-        return;
-      }
-      // Pull back, let go
-      if (trigger && w.cooldown <= 0 && w.ammo >= 1) {
-        if (w.charge === 0) audio.play('creak', w.x, w.z, 0.8, 0.8);
-        w.charge = Math.min(1, w.charge + dt / 0.65);
-      } else if (w.charge > 0) {
-        fire(w, w.range, w.yaw);
-        w.charge = 0;
-      }
-      w.range = lerp(def.minRange, def.maxRange, 1 - (1 - w.charge) ** 1.5);
+      // Up and down with the mouse is further away and closer
+      w.range = clamp(w.range * Math.exp(tilt * 2.1), def.minRange, def.maxRange);
+      if (trigger) fire(w, w.range, w.yaw);
     },
     update(dt: number) {
       for (const w of list) {
         const def = WEAPONS[w.kind];
         w.cooldown = Math.max(-0.05, w.cooldown - dt);
-        w.guard -= dt;
-        w.slam -= dt;
         w.hurtFlash = Math.max(0, w.hurtFlash - dt * 4);
-        w.ammoTimer += dt;
-        if (w.ammoTimer > def.ammoEvery) {
-          w.ammoTimer = 0;
-          // Slower while somebody is shooting with it, so that it pays to move on
-          if (w.ammo < def.ammo && (!w.manned || Math.random() < 0.25)) w.ammo++;
+        if (w.hp <= 0 && !w.siege && (w.mending -= dt) <= 0) {
+          w.hp = def.hp;
+          w.hop = 1;
+          audio.play('latch', w.x, w.z, 1, 1.2);
         }
         w.heat = Math.max(0, w.heat - dt * (w.jammed ? 0.42 : 0.2));
         if (w.jammed) {
           if (Math.random() < dt * 14) fx.puff({ x: w.x + Math.sin(w.yaw), y: w.y + 1.6, z: w.z + Math.cos(w.yaw), vy: 1.6, size: 0.4, grow: 1.1, life: 1.2, alpha: 0.35 });
           if (w.heat < 0.12) w.jammed = false;
         }
-        if (w.crank > 0 && !w.manned && w.hp > 0) {
-          w.crank -= dt;
+        if (!w.manned && w.hp > 0) {
           w.think -= dt;
           if (w.think <= 0 || !w.target || w.target.dead) {
             w.target = chooseTarget(w);
-            w.think = 0.7;
+            w.think = ALONE.think;
           }
           const s = w.target;
           if (s) {
@@ -376,8 +332,8 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
             if (w.kind === 'gatling') {
               w.pitch += (Math.atan2(s.y + 1.1 - (w.y + 1.42), d) - w.pitch) * damp(8, dt);
               w.spin = Math.min(30, w.spin + dt * 80);
-              if (Math.abs(off) < 0.07 && w.cooldown <= 0 && w.ammo >= 1 && !w.jammed) shootBullet(w);
-            } else if (Math.abs(off) < 0.06) fire(w, w.range + rand(-2, 2), w.yaw + rand(-0.04, 0.04));
+              if (Math.abs(off) < 0.07 && w.cooldown <= 0 && !w.jammed) shootBullet(w);
+            } else if (Math.abs(off) < 0.06) fire(w, w.range + rand(-ALONE.miss, ALONE.miss), w.yaw + rand(-ALONE.miss, ALONE.miss) / w.range);
           }
         }
 
@@ -390,7 +346,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
         const lean = w.hp <= 0 ? 0.2 : 0;
         const kick = w.kind === 'howitzer' ? w.recoil * 0.45 : 0;
         group.position.set(w.x - Math.sin(w.yaw) * kick, w.y + jump * 0.24, w.z - Math.cos(w.yaw) * kick);
-        const shiver = w.charge * 0.012 + w.hurtFlash * 0.03;
+        const shiver = w.hurtFlash * 0.03;
         group.rotation.set(-jump * 0.1 + rand(-shiver, shiver), w.yaw, lean + rand(-shiver, shiver), 'YXZ');
         if (w.kind === 'howitzer') {
           barrel.rotation.x = -(w.hp > 0 ? 0.52 + 0.34 * (w.range / def.maxRange) : -0.12);
@@ -405,8 +361,8 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
           w.arm = Math.max(0, w.arm - dt / Math.min(1.35, def.reload));
           const t = 1 - w.arm;
           const up = w.arm <= 0 ? 0 : t < 0.08 ? (t / 0.08) * 1.75 : t < 0.25 ? 1.62 : 1.62 * (1 - (t - 0.25) / 0.75);
-          barrel.rotation.x = up - w.charge * 0.1 + rand(-1, 1) * w.charge * 0.008;
-          stone!.visible = w.arm < 0.12 && w.ammo >= 1 && w.hp > 0;
+          barrel.rotation.x = up;
+          stone!.visible = w.arm < 0.12 && w.hp > 0;
         }
         if (w.hp <= 0 && Math.random() < dt * 5) fx.puff({ x: w.x, y: w.y + 1.2, z: w.z, vy: 1.3, size: 0.6, grow: 1.1, life: 2, r: 0.1, g: 0.1, b: 0.12, alpha: 0.4 });
       }
@@ -432,7 +388,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
         if (s.pos.y > heightAt(s.pos.x, s.pos.z) + 0.1 && s.age < 9) continue;
         const def = WEAPONS[s.kind];
         const first = s.bounces === def_bounces(s.kind);
-        explode(s.pos.x, s.pos.z, def.blast * (first ? 1 : 0.75) * (s.crewed ? CREW.blast : 1), def.damage * (first ? 1 : 0.7));
+        explode(s.pos.x, s.pos.z, def.blast * (first ? 1 : 0.75) * (s.crewed ? CREW.blast : 1), def.damage * (first ? 1 : 0.7), s.crewed);
         if (s.bounces > 0) {
           s.bounces--;
           s.pos.y = heightAt(s.pos.x, s.pos.z) + 0.2;
@@ -457,7 +413,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
       v.set(heightAt(x - e, z) - heightAt(x + e, z), 2 * e, heightAt(x, z - e) - heightAt(x, z + e)).normalize();
       ring.quaternion.setFromUnitVectors(dir.set(0, 1, 0), v);
       ring.scale.setScalar(def.blast * CREW.blast * 0.85);
-      ready.value = w.cooldown <= 0 && w.ammo >= 1 ? 1 : 0;
+      ready.value = w.cooldown <= 0 ? 1 : 0;
       muzzleOf(w, from);
       const vel = throwSpeed(w, w.range, from, w.yaw, dir);
       const total = Math.hypot(x - from.x, z - from.z) / Math.hypot(vel.x, vel.z);
@@ -468,7 +424,6 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
       }
       dots.instanceMatrix.needsUpdate = true;
     },
-    crankUp: (w: Weapon) => void (w.crank = CRANK_SECONDS),
   };
   return weapons;
 }

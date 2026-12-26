@@ -1,122 +1,115 @@
-// Plays the walk around the height by itself, for finding faults and judging how hard it is. In the console of the dev server:
-// await import('/tools/bot.js'); await walk('zigzag')
-// 'zigzag' fetches every crystal and uses the weapons, 'sword' fetches them with the sword only, and 'straight' just follows the trail.
-window.walk = async (style = 'zigzag', limit = 1500) => {
+// Plays the night by itself, for judging how hard it is and whether it pays to change places. In the console of the dev server:
+// await import('/tools/bot.js'); await night('switch')
+// 'idle' only watches, a number from 1 to 7 stays at that place, and 'switch' goes where it is needed.
+// `slow` is how many seconds it stays at least.
+// `skill` is how well it aims: 1 is about as good as somebody who has played a few times.
+window.night = async (style = 'switch', skill = 1, slow = 4) => {
   const g = window.game;
-  const { TRAIL, along, pointOn } = await import('/src/layout.ts');
   g.loop(false);
   g.begin();
-  const { hero, horde, weapons, bow, held, pressed, mouse, view, journey, nav } = g;
+  const { horde, weapons, sniper, mouse, held, posts } = g;
+  const { MAGE, NIGHT, WEAPONS } = await import('/src/tuning.ts');
+  const { along, ROADS } = await import('/src/layout.ts');
   const dt = 1 / 30;
-  const long = along(0, 0, TRAIL).long;
-  const toHere = g.createNav();
-  toHere.colliders.push(...nav.colliders);
-  const stops = [];
-  if (style !== 'straight') journey.crystals.forEach((c) => stops.push({ x: c.x, z: c.z, c, at: along(c.x, c.z, TRAIL).at }));
-  for (let at = 20; at < long; at += 20) stops.push({ ...pointOn(TRAIL, at), at });
-  stops.push({ x: -1, z: -8.5, at: long + 1 });
-  stops.sort((a, b) => a.at - b.at);
-  let time = 0, goal = null, since = 0, most = 0, around = 0, crewed = 0, aimWait = 0, hurt = 0, last = 100, shots = 0;
-  const skipped = [];
-  const falls = [];
-  const way = { x: 0, z: 0 };
-  for (let i = 0; i < limit / dt; i++) {
-    if (g.phase === 'won') break;
-    time += dt;
-    held.clear();
-    mouse.down = false;
-    if (hero.hp < last) hurt += last - hero.hp;
-    if (hero.dead && last > 0) falls.push(`${Math.round(hero.pos.x)},${Math.round(hero.pos.z)}`);
-    last = hero.hp;
-    const to = (s, p = hero.pos) => Math.hypot(s.x - p.x, s.z - p.z);
-    const up = horde.list.filter((s) => s.state !== 'spawn').sort((a, b) => to(a) - to(b));
+  const SNIPER = posts.length - 1;
+  const only = typeof style === 'number' ? style - 1 : null;
+  const turn = (to, from) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  const far = (w, s) => Math.hypot(s.x - w.x, s.z - w.z);
+  const reaches = (w, s) => {
+    const def = WEAPONS[w.kind];
+    const d = far(w, s);
+    return w.kind === 'gatling' ? d < def.maxRange - 1 : d > def.minRange + 2 && d < def.maxRange - 2;
+  };
+  const lost = [];
+  const inside = [0, 0, 0];
+  const broken = weapons.list.map(() => 0);
+  let since = 9, wait = 0, off = { x: 0, y: 0 }, before = NIGHT.candles, target = null, most = 0;
+  for (let i = 0; i < (NIGHT.seconds + 30) / dt && g.phase === 'play'; i++) {
+    const up = horde.list.filter((s) => s.state !== 'spawn');
+    for (const s of up) s.done = along(s.x, s.z, ROADS[s.road].line).at / ROADS[s.road].long;
     most = Math.max(most, horde.list.length);
-    around = Math.max(around, up.filter((s) => to(s) < 5).length);
-    while (stops.length && ((stops[0].c && stops[0].c.taken) || (!stops[0].c && to(stops[0]) < 3))) stops.shift(), (goal = null);
-    if (stops.length && goal !== stops[0]) {
-      goal = stops[0];
-      since = 0;
-      toHere.search(goal.x, goal.z);
+    if (g.candles < before) {
+      lost.push(`${Math.round(g.clock)}s`);
+      const last = up.reduce((a, b) => (b.done > (a?.done ?? 0) ? b : a), null);
+      if (last) inside[last.road] += before - g.candles;
     }
+    before = g.candles;
+    weapons.list.forEach((w, k) => w.hp <= 0 && (broken[k] += dt));
     since += dt;
-    if (goal && since > 60) {
-      skipped.push(`${goal.c ? '◆' : ''}${Math.round(goal.x)},${Math.round(goal.z)} från ${Math.round(hero.pos.x)},${Math.round(hero.pos.z)}`);
-      if (stops.length > 1) stops.shift();
-      goal = null;
-      continue;
+    // Where is one needed? Not more often than somebody could manage
+    let want = only;
+    if (style === 'switch' && since > slow) {
+      let score = 0;
+      weapons.list.forEach((w, k) => {
+        if (w.hp <= 0) return;
+        let n = k === g.seat ? 3 : 0;
+        for (const s of up) if (reaches(w, s)) n += (0.3 + s.done * s.done * 2) * (w.kind === 'gatling' ? 1.3 : w.kind === 'howitzer' ? 0.6 : 1);
+        if (n > score) (score = n), (want = k);
+      });
+      if (score < 14 && up.some((s) => s.kind === 'mage' && s.done * ROADS[s.road].long > MAGE.stand - 8)) want = SNIPER;
     }
-    const w = weapons.list.find((k) => k.manned);
-    const near = weapons.nearest(hero.pos.x, hero.pos.y, hero.pos.z, 7);
-    const crowd = up.filter((s) => to(s) < 32);
-    // Many at once: to the weapon, if there is one that works not too far away
-    const help = style === 'zigzag' && !w && horde.list.length > 9 && weapons.list.find((k) => to(k) < 28 && k.hp > 90 && k.ammo > 3);
-    if (style === 'straight' && up.length < 100) {
-      // Runs past them, and swings when they are in the way
-      if (up[0] && to(up[0]) < 2.6) mouse.down = true;
-      if (journey.guards > 0 && up[0]) goal = { x: up[0].x, z: up[0].z }, toHere.search(goal.x, goal.z);
+    if (want !== null && want !== g.seat && !(want < SNIPER && weapons.list[want].hp <= 0)) {
+      g.take(want);
+      since = 0;
+      wait = 0.9;
     }
-    if (w) {
-      crewed += dt;
-      const targets = crowd.filter((s) => to(s, w) > (w.kind === 'gatling' ? 1 : 10));
-      let best = null, score = -1;
-      for (const s of targets) {
-        const n = targets.filter((o) => to(o, s) < 5).length - to(s, w) * (w.kind === 'gatling' ? 0.4 : 0.03);
-        if (n > score || !best) (score = n), (best = s);
-      }
-      if (best) {
-        const flight = w.kind === 'gatling' ? 0 : Math.sqrt(to(best, w)) * 0.3;
-        const x = best.x + best.vx * flight, z = best.z + best.vz * flight;
-        const d = Math.hypot(x - w.x, z - w.z);
-        const off = Math.atan2(Math.sin(Math.atan2(x - w.x, z - w.z) - w.yaw), Math.cos(Math.atan2(x - w.x, z - w.z) - w.yaw));
-        mouse.x = -Math.max(-0.07, Math.min(0.07, off)) / 0.0016;
-        aimWait += dt;
-        mouse.down = w.kind === 'gatling' ? Math.abs(off) < 0.15 : aimWait > 0.35 && !(w.charge > 0 && w.range > d - 1 && Math.abs(off) < 0.12);
-        if (!mouse.down && w.charge > 0) aimWait = 0;
-      }
-      const isBeset = up.filter((s) => to(s, w) < 3.5).length > 5 && w.kind !== 'gatling';
-      if (!best || isBeset || w.hp < 30 || w.ammo < 1 || w.jammed) pressed.add('KeyE');
-    } else if (help && help === near) pressed.add('KeyE');
-    else if (help) {
-      if (goal !== help) toHere.search(help.x + 3, help.z), (goal = help);
-      if (toHere.direction(hero.pos.x, hero.pos.z, way)) (view.yaw = Math.atan2(way.x, way.z)), held.add('KeyW');
-      else (view.yaw = Math.atan2(help.x - hero.pos.x, help.z - hero.pos.z)), held.add('KeyW');
-    }
-    else {
-      const foe = up[0];
-      const isClose = foe && to(foe) < 5;
-      const mark = up.find((s) => s.kind === 'mage' && to(s) < 24);
-      const go = (x, z) => {
-        view.yaw = Math.atan2(x - hero.pos.x, z - hero.pos.z);
-        held.add('KeyW');
-      };
-      if (style === 'zigzag' && mark && !isClose && (bow.arrows || bow.isDrawing)) {
-        if (!hero.hasBow) pressed.add('KeyQ');
-        else {
-          view.yaw = Math.atan2(mark.x - view.pos.x, mark.z - view.pos.z);
-          view.pitch = Math.atan2(mark.y + 1.1 - view.pos.y, Math.hypot(mark.x - view.pos.x, mark.z - view.pos.z));
-          mouse.down = bow.draw < 1;
-          if (!mouse.down) shots++;
+    mouse.down = mouse.clicked = false;
+    held.clear();
+    wait -= dt;
+    const seat = g.seat;
+    if (seat !== null && wait <= 0) {
+      const w = weapons.list[seat];
+      if (seat === SNIPER) {
+        if (!target || target.dead || !horde.list.includes(target)) {
+          const mages = up.filter((s) => s.kind === 'mage');
+          target = (mages.length ? mages : up).sort((a, b) => far(sniper, a) - far(sniper, b))[0] ?? null;
+          off = { x: (Math.random() - 0.5) * 0.9 / skill, y: (Math.random() - 0.5) * 0.9 / skill };
+          wait = 0.35;
+        } else {
+          const yaw = turn(Math.atan2(target.x + off.x - sniper.x, target.z - sniper.z), sniper.yaw);
+          const pitch = Math.atan2(target.y + 1.1 + off.y - sniper.eye.y, far(sniper, target)) - sniper.pitch;
+          const k = 0.0021 * (g.camera.fov / 60);
+          mouse.x = -yaw * 0.25 / k;
+          mouse.y = -pitch * 0.25 / k;
+          if (sniper.wait <= 0 && Math.abs(yaw) < 0.012 && Math.abs(pitch) < 0.015) (mouse.clicked = true), (off = { x: (Math.random() - 0.5) / skill, y: (Math.random() - 0.5) / skill }), (wait = 0.15);
         }
-      } else if (style !== 'straight' && foe && to(foe) < 13) {
-        if (hero.hasBow) pressed.add('KeyQ');
-        go(foe.x, foe.z);
-        view.pitch = 0;
-        if (to(foe) < 3) mouse.down = true;
-        if (to(foe) < 1.8) held.clear();
-        if ((up.filter((o) => to(o) < 2.6).length > 3 || (hero.hp < 35 && isClose)) && hero.dodgeWait <= 0) (view.yaw += Math.PI), held.add('KeyW'), pressed.add('ShiftLeft');
-      } else if (style !== 'straight' && hero.hp < 50 && !up.length) {
-        // Catches its breath
-        since -= dt;
-      } else if (goal) {
-        if (to(goal) > 2.5 && toHere.direction(hero.pos.x, hero.pos.z, way)) go(hero.pos.x + way.x, hero.pos.z + way.z);
-        else go(goal.x, goal.z);
-        if (goal.c && goal.c.y > hero.pos.y + 2.5 && to(goal) < 7) (i % 30 ? held.add('Space') : pressed.add('Space')), held.add('Space');
+      } else if (w) {
+        const isGun = w.kind === 'gatling';
+        const def = WEAPONS[w.kind];
+        const reach = up.filter((s) => reaches(w, s));
+        let best = null, score = -Infinity;
+        for (const s of reach) {
+          const n = isGun ? s.done : reach.filter((o) => far(o, s) < 5).length;
+          if (n > score) (score = n), (best = s);
+        }
+        if (best) {
+          const lead = isGun ? 0 : w.kind === 'howitzer' ? 2.4 : 1.9;
+          const x = best.x + best.vx * lead + off.x * (isGun ? 0.4 : 2.5), z = best.z + best.vz * lead + off.y * (isGun ? 0 : 2.5);
+          const d = Math.hypot(x - w.x, z - w.z);
+          const yaw = turn(Math.atan2(x - w.x, z - w.z), w.yaw);
+          mouse.x = (-yaw * 0.2) / (isGun ? 0.0018 : 0.0016);
+          if (isGun) {
+            mouse.y = -(Math.atan2(best.y + 1.1 - w.y - 1.42, d) - w.pitch) * 0.2 / 0.0018;
+            mouse.down = Math.abs(yaw) < 0.12 && w.heat < 0.88;
+            if (i % 20 === 0) off = { x: (Math.random() - 0.5) * 2 / skill, y: 0 };
+          } else {
+            const more = Math.log(Math.min(def.maxRange, Math.max(def.minRange, d)) / w.range);
+            mouse.y = (-more * 0.2) / (0.0016 * 2.1);
+            mouse.down = w.cooldown <= 0 && Math.abs(more) < 0.05 && Math.abs(yaw) < 0.06;
+            if (mouse.down) (wait = 0.25), (off = { x: (Math.random() - 0.5) * 2 / skill, y: (Math.random() - 0.5) * 2 / skill });
+          }
+        }
       }
     }
     g.step(dt);
-    if (i % 200 === 0) await new Promise((r) => setTimeout(r));
+    if (i % 150 === 0) await new Promise((r) => setTimeout(r));
   }
-  held.clear();
   mouse.down = false;
-  return `${style}: ${g.phase} ${Math.floor(time / 60)} min ${Math.round(time % 60)} s, ◆ ${journey.points}/${journey.total}, nivå ${journey.level}, föll ${journey.deaths} (${falls.join(' ')}), skada ${Math.round(hurt)}, ${horde.stats.killed}x, flest ${most}, runt hjälten ${around}, vapen ${Math.round(crewed)}s, pilar ${shots}, hoppade över [${skipped.join('; ')}]`;
+  const { mine, theirs, best, switches } = g.score;
+  return `${style}: ${g.phase} vid ${Math.round(g.clock)} s, ljus ${g.candles}, själv ${mine}, försvaret ${theirs}, bästa ${best}, byten ${switches}, trasiga ${broken.map(Math.round)} s, flest ${most}, vägar ${inside}, släckta [${lost.slice(0, 6).join(' ')}]`;
+};
+window.compare = async (styles = ['idle', 1, 2, 5, 7, 'switch'], times = 1, skill = 1) => {
+  const out = [];
+  for (const style of styles) for (let i = 0; i < times; i++) out.push(await window.night(style, skill));
+  return out.join('\n');
 };

@@ -1,10 +1,13 @@
 # Benvakt
 
-Kyrkan ligger uppe på berget, men kanten är för brant att klättra uppför. Hitta vägen runt, genom skogen, kyrkogården och
-byn, och leta kristaller vid sidan av stigen. De gör dig starkare, men de döda sover runt dem.
+**[Spela i webbläsaren](https://chrille79.github.io/Benvakt/)** med mus och tangentbord.
 
-Grenen `rundan` är den här banan. Den första öppna världen finns på `main` (taggen `oppen-varld`), en spiral upp för ett berg
-i grenen `spiral` och en natt på kyrkogården i grenen `stigen`.
+De döda reser sig på kyrkogården och går mot kyrkan för att släcka ljusen. De går på tre vägar: över ett vad, en stenbro och
+en spång. Haubitsen, katapulterna, kulsprutorna och krypskytten skjuter själva, men du gör det bättre. Skelett med
+röda ögon lämnar vägen och hackar sönder vapnen. Hoppa in där du behövs, och håll ut i sex minuter, från midnatt till sex.
+
+Grenen `forsvar` är ett test av en ny idé, i stil med Toy Soldiers: är det roligt att växla mellan platserna? Att
+bygga, beordra och uppgradera finns inte än. Varje ändring i grenen publiceras av sig själv.
 
 ```
 npm install
@@ -18,29 +21,30 @@ Kräver en webbläsare med WebGPU eller WebGL 2.
 
 | Knapp | Gör |
 | --- | --- |
-| W A S D | Spring |
-| Mus | Se dig om och sikta |
-| Vänsterklick | Hugg, eller skjut med vapnet (katapulten: håll in och släpp) |
-| Mellanslag | Hoppa, håll in för att komma högre. Även ut ur ett vapen |
-| Skift eller högerklick | Rulla undan |
-| E | Hoppa in i ett vapen (från upp till 7 meter), eller ur |
-| R | Håll in för att veva igång ett vapen, eller laga det |
+| Klick, eller 1–7 | Ta över ett vapen eller krypskytten |
+| Dra, eller W A S D | Flytta bilden uppifrån |
+| Mushjul | Zooma uppifrån. Mellanslag visar hela fältet igen |
+| Mus | Sikta. Upp och ner styr längden på katapulter och haubits |
+| Vänsterklick | Skjut |
+| Skift | Håll andan i kikarsiktet |
+| Högerknapp | Se bredare än kikarsiktet |
+| Mellanslag, E eller Esc | Upp igen och se hela fältet |
+| Esc uppifrån | Paus |
 
 ## Var saker finns
 
-- `src/tuning.ts`: alla siffror som styr känslan och svårigheten
-- `src/layout.ts`: berget, stigen, platserna och var vapnen står
-- `src/bolts.ts`: magikernas kulor
-- `src/bow.ts`: bågen och pilarna
-- `src/cliff.ts`: bergväggen, byggd som KayKits stenar
-- `src/journey.ts`: rundan: kristallerna, de som vaktar dem, lyktorna och kyrkan
-- `src/eyes.ts`: ögonen mellan träden
+- `src/tuning.ts`: alla siffror som styr känslan och svårigheten, och när skeletten kommer
+- `src/layout.ts`: vägarna, bäcken, kullen, platserna och var vapnen står
+- `src/main.ts`: natten, kameran, platserna man kan ta över och texterna på skärmen
+- `src/sniper.ts`, `src/weapons.ts`: krypskytten och vapnen, både när du styr och när de sköter sig själva
+- `src/horde.ts`, `src/bolts.ts`: skeletten och magikernas kulor
+- `src/crossings.ts`: bäcken, broarna och vadet
+- `src/map.ts`: den lilla kartan i hörnet
 - `src/scenery.ts`, `src/night.ts`: miljön, ljuset och dimman
-- `src/hero.ts`, `src/horde.ts`, `src/weapons.ts`: hjälten, skeletten och vapnen
-- `src/music.ts`: musiken, som byts efter hur många skelett som är vakna i närheten
+- `src/music.ts`: musiken, som byts efter hur många skelett som är på väg
 - `scripts/prepare-music.py`: gör små filer av originallåtarna i `music-source/` (som inte är med i git)
 - `src/fx.ts`, `src/audio.ts`: rök, eld, ben och ljud
-- `tools/bot.js`: en robot som går rundan, för att hitta fel och mäta svårigheten
+- `tools/bot.js`: en robot som spelar natten, för att mäta svårigheten och om det lönar sig att byta plats
 
 ## Tack till
 

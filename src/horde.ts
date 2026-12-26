@@ -4,10 +4,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { loadGltf, moonRim } from './assets';
 import type { Audio } from './audio';
 import type { Fx } from './fx';
-import { heightAt, WORLD_RADIUS } from './layout';
+import { heightAt, isWet, WATER, WORLD_RADIUS } from './layout';
 import type { Nav } from './nav';
-import { BOLT, FALL, HORDE, SKELETONS, type SkeletonKind } from './tuning';
-import { angleDiff, damp, pick, rand } from './util';
+import { FALL, HORDE, MAGE, RAID, SKELETONS, type SkeletonKind } from './tuning';
+import { angleDiff, damp, rand } from './util';
 
 const FPS = 30;
 const CLIPS = {
@@ -15,18 +15,15 @@ const CLIPS = {
   walk: ['Special', 'Skeletons_Walking'],
   run: ['MovementBasic', 'Running_B'],
   attack: ['CombatMelee', 'Melee_1H_Attack_Chop'],
-  taunt: ['Special', 'Skeletons_Taunt'],
   hit: ['General', 'Hit_A'],
   idle: ['Special', 'Skeletons_Idle'],
 } as const;
 type Clip = keyof typeof CLIPS;
 const GEAR: Record<SkeletonKind, { right: string | null; left: string | null }> = {
   minion: { right: null, left: null },
-  rogue: { right: 'Skeleton_Blade', left: null },
-  warrior: { right: 'Skeleton_Axe', left: 'Skeleton_Shield_Large_A' },
   mage: { right: 'Skeleton_Staff', left: null },
 };
-const EYES: Record<SkeletonKind, [number, number, number]> = { minion: [1, 0.5, 0.1], rogue: [1, 0.2, 0.07], warrior: [1, 0.36, 0.06], mage: [0.2, 1, 0.42] };
+const EYES: Record<SkeletonKind, [number, number, number]> = { minion: [1, 0.5, 0.1], mage: [0.2, 1, 0.42] };
 
 export interface Skeleton {
   kind: SkeletonKind;
@@ -39,7 +36,7 @@ export interface Skeleton {
   hp: number;
   scale: number;
   speed: number;
-  state: 'spawn' | 'move' | 'attack' | 'hit' | 'taunt' | 'idle';
+  state: 'spawn' | 'move' | 'attack' | 'hit' | 'idle';
   time: number;
   gait: number;
   struck: boolean;
@@ -47,20 +44,18 @@ export interface Skeleton {
   tint: number;
   dead: boolean;
   stun: number;
-  rest: number; // Until a mage can throw again
-  casts: boolean;
+  rest: number; // Until it can strike or throw again
+  raid: number; // Which weapon it goes for, or -1
+  road: number;
+  lane: number; // Which side of the road it keeps to, -1 to 1
   fall: number; // How far it has fallen, after a shove
 }
 
-/** Whatever the horde is after right now. */
-export interface Prey {
-  range?: number; // From how far away a mage can throw at it
+/** What one of them does right now: walks to a place, or stands and throws at one. */
+export interface Order {
   x: number;
-  y: number;
   z: number;
-  reach: number;
-  isPerched?: boolean; // Out of reach for anything but magic
-  hurt: (damage: number, from: Skeleton) => void;
+  stand: boolean;
 }
 
 /**
@@ -168,7 +163,7 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
 
   // ------------------------------------------------------------ The shader that puts it together
   const place: any = attribute('place', 'vec4'); // x, y, z, yaw
-  const look: any = attribute('look', 'vec4'); // row, scale, flash, tint
+  const look: any = attribute('look', 'vec4'); // row, scale, flash, tint. Below zero is one that goes for a weapon
   const posed = (isEye: boolean) => {
     const vNormal: any = varyingProperty('vec3', isEye ? 'vEyeN' : 'vBoneN');
     const position = (Fn as any)(() => {
@@ -204,8 +199,8 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
   bone.positionNode = body.position;
   bone.normalNode = (transformNormalToView(body.normal) as any).normalize();
   const vLook: any = look.toVarying('vLook');
-  bone.colorNode = mix((texture(skeletonMap.value!, uv()) as any).rgb.mul(vLook.w), vec3(1), vLook.z.mul(0.45));
-  bone.emissiveNode = (moonRim(0.75) as any).add(vec3(1, 0.85, 0.7).mul(vLook.z).mul(0.35));
+  bone.colorNode = mix((texture(skeletonMap.value!, uv()) as any).rgb.mul(vLook.w.abs()).mul(mix(vec3(1), vec3(1, 0.62, 0.55), vLook.w.lessThan(0).select(1, 0))), vec3(1), vLook.z.mul(0.45));
+  bone.emissiveNode = (moonRim(0.55) as any).add(vec3(1, 0.85, 0.7).mul(vLook.z).mul(0.35));
 
   const attributes = (geometry: THREE.BufferGeometry, streams: Record<string, THREE.InstancedBufferAttribute>) => {
     const g = new THREE.InstancedBufferGeometry();
@@ -221,7 +216,8 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
     };
     const shine = new THREE.MeshBasicNodeMaterial();
     shine.positionNode = posed(true).position;
-    shine.colorNode = vec3(...EYES[kind]).mul(float(6));
+    const isRaider: any = (look.toVarying('vEyeLook') as any).w.lessThan(0);
+    shine.colorNode = isRaider.select(vec3(1, 0.05, 0.03).mul(9), vec3(...EYES[kind]).mul(float(6)));
     shine.fog = false;
     const meshes = [new THREE.Mesh(attributes(geometry, streams), bone), new THREE.Mesh(attributes(eyes, streams), shine)];
     meshes[0].castShadow = meshes[0].receiveShadow = true;
@@ -236,7 +232,6 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
   const list: Skeleton[] = [];
   const grid = new Map<number, Skeleton[]>();
   const spot = (x: number, z: number) => (Math.floor(x / 1.6) + 100) * 400 + Math.floor(z / 1.6) + 100;
-  const way = { x: 0, z: 0 };
   const stats = { killed: 0 };
   const onKill: ((s: Skeleton) => void)[] = [];
   const onCast: ((s: Skeleton) => void)[] = [];
@@ -253,18 +248,16 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
 
   return {
     list, stats, onKill, onCast, kill,
-    spawn(kind: SkeletonKind, x: number, z: number, fromGround: boolean) {
+    spawn(kind: SkeletonKind, x: number, z: number, road: number, raid = -1) {
       if (list.length >= HORDE.max) return null;
       const def = SKELETONS[kind];
       const s: Skeleton = {
-        kind, x, z, y: heightAt(x, z), vx: 0, vz: 0, yaw: rand(0, 6), hp: def.hp, scale: def.scale * rand(0.93, 1.09), speed: def.speed * rand(0.85, 1.18),
-        state: fromGround ? 'spawn' : 'move', time: 0, gait: rand(0, 3), struck: false, flash: 0, tint: rand(0.78, 1.08), dead: false, stun: 0, rest: rand(0, 1), casts: false, fall: 0,
+        kind, x, z, y: heightAt(x, z), vx: 0, vz: 0, yaw: rand(0, 6), hp: raid < 0 ? def.hp : RAID.hp, scale: def.scale * rand(0.93, 1.09) * (raid < 0 ? 1 : 1.12), speed: def.speed * rand(0.85, 1.18) * (raid < 0 ? 1 : RAID.speed),
+        state: 'spawn', time: 0, gait: rand(0, 3), struck: false, flash: 0, tint: rand(0.78, 1.08), dead: false, stun: 0, rest: rand(0, 1), road, raid, lane: rand(-1, 1), fall: 0,
       };
       list.push(s);
-      if (fromGround) {
-        fx.dirt(x, s.y, z, 9);
-        audio.play('stone', x, z, 0.35, 0.6, 0.1);
-      }
+      fx.dirt(x, s.y, z, 9);
+      audio.play('stone', x, z, 0.35, 0.6, 0.1);
       return s;
     },
     /** Hurt one of them. Returns true if it fell apart. */
@@ -278,7 +271,7 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
       }
       s.vx += vx * 0.8;
       s.vz += vz * 0.8;
-      if (s.state !== 'spawn' && (s.kind !== 'warrior' || damage >= 3)) {
+      if (s.state !== 'spawn') {
         s.state = 'hit';
         s.time = 0;
         s.stun = 0.38;
@@ -306,8 +299,8 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
       list.length = 0;
       stats.killed = 0;
     },
-    /** `preyOf` says what each one is after: the hero, or a weapon in the way. */
-    update(dt: number, hero: { x: number; z: number }, preyOf: (s: Skeleton) => Prey | null) {
+    /** `ear` is where one listens from. */
+    update(dt: number, ear: { x: number; z: number }, orderOf: (s: Skeleton) => Order) {
       grid.clear();
       for (const s of list) {
         const k = spot(s.x, s.z);
@@ -317,63 +310,53 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
       }
       rattle -= dt;
       let nearest: Skeleton | null = null;
-      let nearestDist = 30;
+      let nearestDist = 60;
       for (const s of list) {
         s.time += dt;
         s.rest -= dt;
         s.flash = Math.max(0, s.flash - dt * 6);
-        const prey = preyOf(s);
-        const tx = prey?.x ?? hero.x;
-        const tz = prey?.z ?? hero.z;
-        const d = Math.hypot(tx - s.x, tz - s.z);
-        const isLevel = !prey || Math.abs(prey.y - s.y) < 2.4;
+        const order = orderOf(s);
+        const d = Math.hypot(ear.x - s.x, ear.z - s.z);
         if (d < nearestDist) {
           nearestDist = d;
           nearest = s;
         }
         let wantX = 0;
         let wantZ = 0;
-        const toPrey = Math.atan2(tx - s.x, tz - s.z);
+        const toward = Math.atan2(order.x - s.x, order.z - s.z);
         if (s.state === 'spawn') {
           if (s.time * 1.55 >= clips.spawn.duration) s.state = 'move';
         } else if (s.state === 'attack') {
-          s.yaw += angleDiff(toPrey, s.yaw) * damp(5, dt);
+          s.yaw += angleDiff(toward, s.yaw) * damp(5, dt);
           const swing = clips.attack.duration / 1.15;
           if (!s.struck && s.time > swing * 0.42) {
             s.struck = true;
-            audio.play('swing', s.x, s.z, 0.3, 0.8);
-            if (s.casts) onCast.forEach((f) => f(s));
-            else if (prey && isLevel && d < prey.reach + 1.0) prey.hurt(SKELETONS[s.kind].damage, s);
+            onCast.forEach((f) => f(s));
           }
           if (s.time >= swing) {
-            s.state = 'move';
+            s.state = 'idle';
             s.time = 0;
           }
         } else if (s.state === 'hit') {
           if (s.time > s.stun) s.state = 'move';
-        } else if (s.state === 'taunt') {
-          if (s.time > clips.taunt.duration) s.state = 'move';
-        } else if (!prey) {
+        } else if (order.stand) {
           s.state = 'idle';
-        } else {
-          if (s.state === 'idle') s.state = 'move';
-          const stands = s.kind === 'mage' && !!prey.range && d < prey.range;
-          const casts = s.kind === 'mage' && s.rest <= 0 && (stands || (!!prey.isPerched && d < BOLT.reach));
-          if (casts || (d < prey.reach && isLevel)) {
-            s.casts = casts;
-            if (casts) s.rest = BOLT.wait * rand(0.8, 1.3);
+          s.yaw += angleDiff(toward, s.yaw) * damp(5, dt);
+          if (s.rest <= 0) {
+            s.rest = clips.attack.duration / 1.15 + (s.kind === 'mage' ? MAGE.rest : RAID.rest) * rand(0.7, 1.3);
             s.state = 'attack';
             s.time = 0;
             s.struck = false;
-          } else if (stands) s.yaw += angleDiff(toPrey, s.yaw) * damp(5, dt);
-          else {
-            way.x = (tx - s.x) / d;
-            way.z = (tz - s.z) / d;
-            if (d > 5 || !isLevel) nav.direction(s.x, s.z, way);
-            wantX = way.x * s.speed;
-            wantZ = way.z * s.speed;
-            s.yaw += angleDiff(Math.atan2(way.x, way.z), s.yaw) * damp(7, dt);
           }
+        } else {
+          s.state = 'move';
+          // Slower through the water
+          const wades = isWet(s.x, s.z) && s.y < WATER + 0.15;
+          const pace = s.speed * (wades ? HORDE.wade : 1);
+          if (wades && Math.random() < dt * 5) fx.puff({ x: s.x, y: WATER + 0.1, z: s.z, vx: rand(-0.6, 0.6), vy: rand(0.6, 1.8), vz: rand(-0.6, 0.6), size: 0.25, grow: 0.9, life: 0.5, r: 0.4, g: 0.55, b: 0.7, alpha: 0.4 });
+          wantX = Math.sin(toward) * pace;
+          wantZ = Math.cos(toward) * pace;
+          s.yaw += angleDiff(toward, s.yaw) * damp(7, dt);
         }
         const grip = damp(s.state === 'hit' ? 3.5 : 8, dt);
         s.vx += (wantX - s.vx) * grip;
@@ -432,7 +415,7 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
         const row = kinds.indexOf(s.kind) * perKind + offsets[clip] + frame;
         const d = drawn[s.kind];
         d.place.setXYZW(d.count, s.x, s.y, s.z, s.yaw);
-        d.look.setXYZW(d.count, row + 0.5, s.scale, s.flash, s.tint);
+        d.look.setXYZW(d.count, row + 0.5, s.scale, s.flash, s.raid < 0 ? s.tint : -s.tint);
         d.count++;
       }
       for (const kind of kinds) {
@@ -443,13 +426,6 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
         }
         d.place.needsUpdate = d.look.needsUpdate = true;
       }
-    },
-    randomKind(hour: number): SkeletonKind {
-      const r = Math.random();
-      if (hour > 1 && r < 0.05 + hour * 0.022) return 'warrior';
-      if (r > 0.86 - hour * 0.035) return 'rogue';
-      if (hour > 0.7 && r > 0.78 - hour * 0.035) return 'mage';
-      return pick(['minion'] as const);
     },
   };
 }

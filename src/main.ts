@@ -2,17 +2,15 @@ import * as THREE from 'three/webgpu';
 import { sight } from './assets';
 import { createAudio } from './audio';
 import { createBolts } from './bolts';
-import { createBow } from './bow';
-import { createEyes } from './eyes';
 import { createFx } from './fx';
-import { createHero } from './hero';
-import { createHorde, type Prey, type Skeleton } from './horde';
-import { CHURCH, heightAt, START } from './layout';
-import { createJourney } from './journey';
+import { createHorde, type Order, type Skeleton } from './horde';
+import { along, heightAt, pointOn, ROADS, streamAt } from './layout';
+import { createMap } from './map';
 import { createNav } from './nav';
 import { createNight } from './night';
 import { createScenery } from './scenery';
-import { CAST_FROM, CRANK_TIME, HERO, MUSIC, STRONGER, WEAPONS } from './tuning';
+import { createSniper } from './sniper';
+import { GROUPS, MAGE, NIGHT, RAID, SNIPER, WARNING, WEAPONS } from './tuning';
 import { clamp, damp, lerp, rand, smoothstep } from './util';
 import { createWeapons, type Weapon } from './weapons';
 
@@ -30,7 +28,7 @@ async function main() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 600);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 600);
   const resize = () => {
     renderer.setPixelRatio(sharpness);
     renderer.setSize(innerWidth, innerHeight, false);
@@ -50,121 +48,232 @@ async function main() {
   });
   const horde = await createHorde(scene, nav, fx, audio);
 
-  // ------------------------------------------------------------ Time that bends
+  // ------------------------------------------------------------ What one does oneself, and what they do alone
   let freeze = 0;
   let slow = 0;
   let combo = 0;
   let comboTimer = 0;
-  const celebrate = (killed: number) => {
+  const score = { mine: 0, theirs: 0, best: 0, switches: 0, seconds: [0] };
+  const count = (killed: number, isMine: boolean) => {
+    if (!isMine) return void (score.theirs += killed);
+    score.mine += killed;
     combo += killed;
-    comboTimer = 1.1;
+    if (killed) comboTimer = 1.1;
+    score.best = Math.max(score.best, killed);
   };
-  const bow = await createBow(scene, nav, horde, fx, audio, (_, isKilled) => {
-    fx.shake.trauma = Math.min(1, fx.shake.trauma + 0.1);
-    if (isKilled) celebrate(1);
-  });
-  const aim = new THREE.Vector3();
-  const sightLine = new THREE.Vector3();
-  let isOnFoe = false;
-  const hero = await createHero(scene, nav, horde, fx, audio, bow, (count, killed) => {
-    freeze = Math.max(freeze, killed ? 0.075 : 0.045);
-    fx.shake.trauma = Math.min(1, fx.shake.trauma + 0.2 + count * 0.04);
-    celebrate(killed);
-  });
-  let manned: Weapon | null = null;
-  const leave = () => {
-    if (!manned) return;
-    manned.manned = false;
-    manned.charge = 0;
-    hero.seat = null;
-    view.yaw = manned.yaw;
-    view.pitch = -0.12;
-    manned = null;
-  };
-  const weapons = await createWeapons(scene, nav, horde, fx, audio, night, scenery, hero.pos, {
-    onBlast(x, z, killed, size) {
-      celebrate(killed);
-      if (size < 2) return;
+  const weapons = await createWeapons(scene, nav, horde, fx, audio, night, scenery, audio.ear, {
+    onBlast(_x, _z, killed, size, isCrewed) {
+      count(killed, isCrewed);
+      if (!isCrewed || size < 2) return;
       if (killed >= 3) freeze = Math.max(freeze, 0.05);
-      if (killed >= 9) slow = 0.55;
-      const d = Math.hypot(hero.pos.x - x, hero.pos.z - z);
-      if (!manned && d < size * 0.55) hero.hurt(26 * (1 - d / size), x, z);
+      if (killed >= 9) slow = 0.45;
     },
     onBroken(w) {
-      if (w !== manned) return;
-      leave();
-      hero.hurt(12, w.x + Math.sin(w.yaw), w.z + Math.cos(w.yaw));
-      hero.vel.set(-Math.sin(w.yaw) * 15, 0, -Math.cos(w.yaw) * 15);
-      say('Vapnet gick sönder!', 2);
+      say(`${w.name} gick sönder!`, 3);
+      if (seat !== null && posts[seat].weapon === w) goUp();
     },
   });
+  const sniper = await createSniper(scene, horde, fx, audio, night, (killed, far, isCrewed) => {
+    count(killed, isCrewed);
+    if (!isCrewed) return;
+    fx.shake.trauma = Math.min(1, fx.shake.trauma + 0.22);
+    if (killed) freeze = Math.max(freeze, far > 45 ? 0.07 : 0.04);
+  });
+  const bolts = createBolts(scene, weapons, fx, audio, (w) => {
+    if (w.hp > 0) say(`${w.name} beskjuts av en magiker. Krypskytten <kbd>7</kbd> når den`, 2.5);
+  });
+
+  // ------------------------------------------------------------ The places one can be, apart from above
+  const posts: { name: string; x: number; y: number; z: number; weapon: Weapon | null }[] = [
+    ...weapons.list.map((w) => ({ name: w.name, x: w.x, y: w.y + 3.6, z: w.z, weapon: w })),
+    { name: SNIPER.name, x: sniper.x, y: sniper.y + 3, z: sniper.z, weapon: null },
+  ];
+  let seat: number | null = null;
+  let fly = 0; // Seconds left of the camera's way there
+  const release = () => {
+    if (seat === null) return;
+    const w = posts[seat].weapon;
+    if (w) {
+      w.manned = false;
+    } else sniper.manned = false;
+    seat = null;
+  };
+  const goUp = () => {
+    if (seat === null) return;
+    release();
+    fly = 0.6;
+    mouse.down = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+  };
+  const take = (i: number) => {
+    if (phase !== 'play' || paused || seat === i) return;
+    const w = posts[i].weapon;
+    if (w && w.hp <= 0) return void say(`${posts[i].name} är trasig. ${w.siege ? 'Skeletten måste bort innan den kan lagas' : `Hel om ${Math.ceil(w.mending)} s`}`, 1.5);
+    release();
+    seat = i;
+    fly = 0.45;
+    score.switches++;
+    mouse.down = mouse.clicked = false;
+    if (w) weapons.board(w);
+    else sniper.board();
+    lock();
+  };
 
   // ------------------------------------------------------------ Controls
   const held = new Set<string>();
   const pressed = new Set<string>();
-  const mouse = { x: 0, y: 0, down: false, clicked: false, rolled: false, wheel: 0 };
+  const mouse = { x: 0, y: 0, down: false, clicked: false, right: false, px: 0, py: 0, drags: false, moved: 0 };
+  const steer = () => {
+    posts.forEach((_, i) => pressed.has(`Digit${i + 1}`) && take(i));
+    if (pressed.has('Space') || pressed.has('KeyE')) seat === null ? Object.assign(above, FROM) : goUp();
+  };
   addEventListener('keydown', (e) => {
     if (e.repeat) return;
     held.add(e.code);
     pressed.add(e.code);
     if (e.code === 'Space') e.preventDefault();
-    if (e.code === 'Escape' && !document.pointerLockElement) pause();
+    if (e.code === 'Escape' && !document.pointerLockElement) seat === null ? pause() : goUp();
   });
   addEventListener('keyup', (e) => held.delete(e.code));
-  addEventListener('blur', () => (held.clear(), (mouse.down = false)));
+  addEventListener('blur', () => (held.clear(), (mouse.down = mouse.right = false)));
+  document.addEventListener('visibilitychange', () => document.hidden && !isTesting && pause());
   canvas.addEventListener('mousedown', (e) => {
-    if (e.button === 2) mouse.rolled = true;
-    if (e.button !== 0) return;
-    if (phase === 'play' && document.pointerLockElement !== canvas) lock();
+    // The pointer may have been locked since it moved
+    if (seat === null) Object.assign(mouse, { px: e.clientX, py: e.clientY });
+    if (e.button === 2) mouse.right = true;
+    if (e.button !== 0 || phase !== 'play' || paused) return;
+    if (seat === null) {
+      // A click takes over, a drag moves the picture
+      mouse.drags = true;
+      mouse.moved = 0;
+      return;
+    }
+    if (document.pointerLockElement !== canvas) lock();
     mouse.down = mouse.clicked = true;
   });
-  canvas.addEventListener('wheel', (e) => void (mouse.wheel += e.deltaY), { passive: true });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  addEventListener('mouseup', () => (mouse.down = false));
+  addEventListener('mouseup', (e) => {
+    if (e.button === 2) return void (mouse.right = false);
+    mouse.down = false;
+    if (!mouse.drags) return;
+    mouse.drags = false;
+    const i = mouse.moved < 6 && seat === null ? under() : -1;
+    if (i >= 0) take(i);
+  });
+  canvas.addEventListener('wheel', (e) => {
+    if (seat !== null || phase !== 'play' || paused) return;
+    // Closer to what one points at
+    const before = above.far;
+    above.far = clamp(above.far * Math.exp(e.deltaY * 0.0011), 34, FROM.far);
+    const k = 1 - above.far / before;
+    above.x += ((e.clientX - innerWidth / 2) / innerHeight) * before * 0.83 * k;
+    above.z += (e.clientY / innerHeight - 0.5) * before * k;
+    keepIn();
+  }, { passive: true });
+  /** The picture from above: what is in the middle of it, and from how far away. */
+  const FROM = { x: 0, z: 11, far: 0 };
+  const fit = () => {
+    // The whole field, however narrow the window is
+    const all = Math.max(156, 212 / Math.max(0.6, innerWidth / innerHeight));
+    if (above.far >= FROM.far) above.far = all;
+    FROM.far = all;
+  };
+  const above = { ...FROM };
+  fit();
+  addEventListener('resize', fit);
+  const keepIn = () => {
+    // Zoomed all the way out there is nothing more to see at the sides
+    const room = 1 - above.far / (FROM.far * 1.25);
+    above.x = clamp(above.x, -80 * room, 80 * room);
+    above.z = clamp(above.z, FROM.z - 90 * room, FROM.z + 80 * room);
+  };
+  const pan = (dt: number) => {
+    const x = (held.has('KeyD') || held.has('ArrowRight') ? 1 : 0) - (held.has('KeyA') || held.has('ArrowLeft') ? 1 : 0);
+    const z = (held.has('KeyS') || held.has('ArrowDown') ? 1 : 0) - (held.has('KeyW') || held.has('ArrowUp') ? 1 : 0);
+    if (!x && !z) return;
+    above.x += x * above.far * 0.75 * dt;
+    above.z += z * above.far * 0.75 * dt;
+    keepIn();
+  };
   addEventListener('mousemove', (e) => {
+    mouse.px = e.clientX;
+    mouse.py = e.clientY;
+    if (mouse.drags) {
+      mouse.moved += Math.abs(e.movementX) + Math.abs(e.movementY);
+      const k = (above.far * 0.83) / innerHeight;
+      above.x -= e.movementX * k;
+      above.z -= e.movementY * k * 1.2;
+      keepIn();
+    }
     // Some browsers refuse to lock the pointer. Then it works until the edge of the window
-    if (phase !== 'play' || paused) return;
+    if (phase !== 'play' || paused || seat === null) return;
     mouse.x += clamp(e.movementX, -250, 250);
     mouse.y += clamp(e.movementY, -250, 250);
   });
   const lock = () => void Promise.resolve(canvas.requestPointerLock() as unknown).catch(() => {});
+  // Escape lets go of the pointer: that is the way up
+  document.addEventListener('pointerlockchange', () => void (document.pointerLockElement || goUp()));
 
   // ------------------------------------------------------------ The night
-  type Phase = 'menu' | 'play' | 'dead' | 'won';
+  type Phase = 'menu' | 'play' | 'lost' | 'won';
   let phase: Phase = 'menu';
   let paused = false;
+  let isTesting = false;
+  let clock = 0;
+  let candles = NIGHT.candles;
+  let next = 0;
   let endTimer = 0;
-  let work = 0;
+  let bellTimer = 0;
+  let snuffed = 0; // Fades after somebody has got in
   let storm = 25;
   let message = '';
   let messageTimer = 0;
+  const queue: { kind: 'minion' | 'mage'; road: number; at: number; raid: number }[] = [];
+  const open = ROADS.map(() => false);
+  const alarms = weapons.list.map(() => -99);
   const say = (text: string, seconds = 3) => {
     message = text;
     messageTimer = seconds;
   };
-  const view = { yaw: START.yaw, pitch: -0.05, fov: 62, pos: new THREE.Vector3(0, 4, 8), look: new THREE.Vector3() };
 
   const begin = () => {
-    leave();
+    goUp();
+    Object.assign(above, FROM);
+    alarms.fill(-99);
     horde.clear();
-    journey.begin();
-    eyes.reset();
+    weapons.reset();
+    sniper.reset();
+    scenery.restore();
     bolts.clear();
-    hero.hasBow = false;
-    Object.assign(view, { yaw: START.yaw, pitch: -0.02 });
-    combo = 0;
+    queue.length = 0;
+    Object.assign(score, { mine: 0, theirs: 0, best: 0, switches: 0, seconds: [0, ...posts.map(() => 0)] });
+    clock = next = combo = snuffed = bellTimer = 0;
+    candles = NIGHT.candles;
     storm = 25;
     phase = 'play';
     paused = false;
+    messageTimer = 0;
     $('#menu').hidden = true;
     $('#hud').hidden = false;
+    audio.bell(1);
   };
-  const showEnd = (title: string, text: string) => {
-    document.exitPointerLock?.();
+  const showEnd = (title: string, text: string, button: string) => {
     $('#menu').hidden = false;
     $('#menu h1').textContent = title;
     $('#menu .lead').textContent = text;
-    startButton.textContent = 'Spela igen';
+    startButton.textContent = button;
+  };
+  const pause = () => {
+    if (phase !== 'play' || paused) return;
+    goUp();
+    paused = true;
+    showEnd('PAUS', 'Natten väntar på dig.', 'Fortsätt');
+  };
+  const result = () => {
+    const total = Math.max(1, score.seconds.reduce((a, b) => a + b, 0));
+    const most = [...score.seconds.keys()].filter((i) => score.seconds[i] / total > 0.02).sort((a, b) => score.seconds[b] - score.seconds[a]);
+    const where = most.map((i) => `${i ? posts[i - 1].name.toLowerCase() : 'uppifrån'} ${Math.round((score.seconds[i] / total) * 100)}\u00a0%`).join(', ');
+    return `${phase === 'won' ? `${candles} av ${NIGHT.candles} ljus brinner än.` : `Du höll ut till ${time()}.`}\nDu krossade ${score.mine} skelett själv och försvaret ${score.theirs}. Bästa skott: ${score.best}.\n\nDu bytte plats ${score.switches} gånger: ${where}.`;
   };
   startButton.addEventListener('click', () => {
     void audio.start();
@@ -172,167 +281,233 @@ async function main() {
       paused = false;
       $('#menu').hidden = true;
     } else begin();
-    lock();
   });
-  const pause = () => {
-    if (phase !== 'play' || paused) return;
-    paused = true;
-    showEnd('PAUS', 'Natten väntar på dig.');
-    startButton.textContent = 'Fortsätt';
+  const time = () => {
+    const minutes = Math.min(360, Math.floor((clock / NIGHT.seconds) * 360));
+    return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
   };
-  document.addEventListener('pointerlockchange', () => void (document.pointerLockElement || pause()));
-  const journey = createJourney(scene, nav, horde, hero, bow, fx, audio, night, scenery, weapons, say);
-  const eyes = createEyes(scene, audio);
-  const bolts = createBolts(scene, hero, fx, audio);
-  horde.onCast.push(bolts.cast);
-  const result = () => `${journey.points} av ${journey.total} kristaller, och ${horde.stats.killed} skelett krossade.\n${journey.deaths ? `Du föll ${journey.deaths} ${journey.deaths > 1 ? 'gånger' : 'gång'} på vägen.` : 'Och du föll inte en enda gång.'}`;
-  const heroPrey: Prey = { x: 0, y: 0, z: 0, reach: 1.75, range: CAST_FROM, hurt: (damage, s) => void hero.hurt(damage, s.x, s.z) };
-  const weaponPrey = new Map<Weapon, Prey>(weapons.list.map((w) => [w, { x: w.x, y: w.y, z: w.z, reach: w.collider.r + 1.25, hurt: (damage) => weapons.hurt(w, damage) }]));
-  const preyOf = (s: Skeleton): Prey | null => {
-    if (hero.dead) return null;
-    const d = Math.hypot(hero.pos.x - s.x, hero.pos.z - s.z);
-    if (manned) return weaponPrey.get(manned)!;
-    for (const w of weapons.list) if (w.crank > 0 && w.hp > 0 && Math.hypot(w.x - s.x, w.z - s.z) < Math.min(9, d * 0.8)) return weaponPrey.get(w)!;
-    return heroPrey;
+
+  // ------------------------------------------------------------ The dead walk down the road
+  const targetOf = (s: Skeleton) => {
+    // One of those that stand closest
+    const whole = weapons.list.filter((w) => w.hp > 0).sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z)).slice(0, 3);
+    return whole.length ? whole[Math.floor(Math.abs(s.lane) * 97) % whole.length] : null;
+  };
+  horde.onCast.push((s) => {
+    const w = targetOf(s);
+    if (s.kind === 'mage') {
+      if (w) bolts.cast(s, w);
+      return;
+    }
+    const mine = weapons.list[s.raid];
+    if (!mine || mine.hp <= 0) return;
+    weapons.hurt(mine, RAID.damage);
+    fx.puff({ x: s.x + Math.sin(s.yaw) * 0.9, y: s.y + 1.2, z: s.z + Math.cos(s.yaw) * 0.9, size: 0.25, grow: 2, life: 0.18, r: 3, g: 1.8, b: 0.8, alpha: 0.8, heat: 0.6 });
+    if (posts[seat ?? -1]?.weapon === mine) {
+      snuffed = Math.max(snuffed, 0.35);
+      fx.shake.trauma = Math.max(fx.shake.trauma, 0.22);
+    }
+  });
+  /** The weapons that stand by a road, and where along it one turns off towards them. Always on their side of the stream. */
+  const raids = ROADS.map((road) => weapons.list.flatMap((w, i) => {
+    const near = along(w.x, w.z, road.line);
+    if (near.distance > RAID.near) return [];
+    const wet = along(road.crossing.x, road.crossing.z, road.line).at;
+    return [{ i, at: w.z < streamAt(w.x) ? Math.min(near.at, wet - 10) : Math.max(near.at, wet + 10) }];
+  }).sort((a, b) => a.at - b.at));
+  const order: Order = { x: 0, z: 0, stand: false };
+  const orderOf = (s: Skeleton): Order => {
+    const road = ROADS[s.road];
+    const at = along(s.x, s.z, road.line).at;
+    order.stand = false;
+    if (s.kind === 'mage' && at > MAGE.stand - 4) {
+      const p = pointOn(road.line, MAGE.stand);
+      const side = (s.lane < 0 ? -1 : 1) * (MAGE.aside - Math.abs(s.lane) * 3);
+      order.x = p.x - p.dz * side;
+      order.z = p.z + p.dx * side;
+      if (Math.hypot(order.x - s.x, order.z - s.z) < 1.6) {
+        const w = targetOf(s) ?? weapons.list[0];
+        order.x = w.x;
+        order.z = w.z;
+        order.stand = true;
+      }
+      return order;
+    }
+    if (s.raid >= 0) {
+      let goal = raids[s.road].find((r) => r.i === s.raid);
+      let w: Weapon | undefined = weapons.list[s.raid];
+      if (!goal || !w || w.hp <= 0) {
+        // That one is done for. On to the next, if there is one further on
+        const from = goal ? goal.at : at;
+        goal = raids[s.road].find((r) => r.at > from && weapons.list[r.i].hp > 0);
+        s.raid = goal ? goal.i : -1;
+        w = goal && weapons.list[goal.i];
+      }
+      if (goal && w) {
+        const dx = w.x - s.x;
+        const dz = w.z - s.z;
+        const d = Math.hypot(dx, dz);
+        const reach = w.kind === 'gatling' ? 2.1 : 2.6;
+        if (d < reach + 0.5) {
+          order.x = w.x;
+          order.z = w.z;
+          order.stand = true;
+          return order;
+        }
+        if (at > goal.at - 3 || d < 12) {
+          // All around it, so that they do not stand in a line
+          const a = Math.atan2(-dx, -dz) + s.lane * 1.1 * smoothstep(3, 9, d);
+          order.x = w.x + Math.sin(a) * reach * 0.8;
+          order.z = w.z + Math.cos(a) * reach * 0.8;
+          return order;
+        }
+      }
+    }
+    // Those who have been at a weapon go straight back to the road first, and not into the stream
+    const isAway = along(s.x, s.z, road.line).distance > road.width + 4;
+    // Closer together through the gates and over the bridges
+    let lane = road.lane;
+    for (const [where, most] of road.narrow) lane = Math.min(lane, lerp(most, road.lane, smoothstep(6, 12, Math.abs(at + 2 - where))));
+    const side = s.lane * lane;
+    // On the inside of a bend the way ahead can be the very spot where it stands. Then it looks further
+    for (let ahead = isAway ? -1 : 4; ahead < 14; ahead += 3) {
+      const p = pointOn(road.line, Math.max(0, at + ahead));
+      order.x = p.x - p.dz * side;
+      order.z = p.z + p.dx * side;
+      if (Math.hypot(order.x - s.x, order.z - s.z) > 2) break;
+    }
+    return order;
+  };
+  const rise = (dt: number) => {
+    while (next < GROUPS.length && clock >= GROUPS[next].at) {
+      const g = GROUPS[next++];
+      // Part of them go for a weapon, all for the same one
+      const whole = raids[g.road].filter((r) => weapons.list[r.i].hp > 0);
+      const raid = g.at >= RAID.from && whole.length ? whole[Math.floor(rand(0, whole.length))].i : -1;
+      for (let i = 0; i < g.count; i++) queue.push({ kind: 'minion', road: g.road, at: clock + rand(0, 8), raid: i < g.count * RAID.share ? raid : -1 });
+      for (let i = 0; i < g.mages; i++) queue.push({ kind: 'mage', road: g.road, at: clock + rand(2, 8), raid: -1 });
+      if (g.say) say(g.say, 5);
+    }
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (queue[i].at > clock) continue;
+      const { kind, road, raid } = queue[i];
+      const near = scenery.graves.filter((g) => Math.abs(g.x - ROADS[road].line[0][0]) < 12.5);
+      const grave = near[Math.floor(rand(0, near.length))];
+      horde.spawn(kind, grave.x + rand(-0.8, 0.8), grave.z + rand(-0.8, 0.8), road, raid);
+      queue.splice(i, 1);
+    }
+    weapons.list.forEach((w, i) => {
+      const before = w.siege;
+      w.siege = 0;
+      for (const s of horde.list) if (s.state !== 'spawn' && Math.hypot(s.x - w.x, s.z - w.z) < 5) w.siege++;
+      if (w.siege && !before && w.hp > 0 && clock - alarms[i] > 12) {
+        alarms[i] = clock;
+        audio.play('creak', w.x, w.z, 1.5, 1.3);
+        say(`${w.name} <kbd>${i + 1}</kbd> anfalls av skelett!`, 3);
+      }
+    });
+    // The gates light up before somebody comes
+    ROADS.forEach((_, i) => {
+      const comes = GROUPS.some((g) => g.road === i && g.at - clock < WARNING && clock - g.at < 14);
+      if (comes && !open[i]) audio.play('creak', ROADS[i].line[1][0], -66, 3, 0.6);
+      open[i] = comes;
+      for (const l of scenery.gates[i]) l.power += ((comes ? 2.6 : 0.15) - l.power) * damp(3, dt);
+    });
+    bellTimer -= dt;
+    for (let i = horde.list.length - 1; i >= 0; i--) {
+      const s = horde.list[i];
+      if (s.z < 50 || along(s.x, s.z, ROADS[s.road].line).at < ROADS[s.road].long - 1.6) continue;
+      // Into the church, where it puts out a candle
+      horde.list.splice(i, 1);
+      candles--;
+      snuffed = 1;
+      fx.dirt(s.x, s.y, s.z, 8);
+      audio.play('punch', s.x, s.z, 0.8, 0.7);
+      if (bellTimer <= 0) {
+        bellTimer = 5;
+        audio.bell(1);
+        say(`De är inne i kyrkan! De kommer från ${['vänster', 'mitten', 'höger'][s.road]}`, 2.5);
+      }
+    }
   };
 
   const stepPlay = (dt: number, real: number) => {
-    const turn = -mouse.x * 0.0023;
-    const tilt = -mouse.y * 0.0021;
-    const wantsDodge = pressed.has('ShiftLeft') || pressed.has('ShiftRight') || mouse.rolled;
-    const reachable = manned ? null : weapons.nearest(hero.pos.x, hero.pos.y, hero.pos.z, HERO.leapReach);
-    const near = manned ? null : weapons.nearest(hero.pos.x, hero.pos.y, hero.pos.z, HERO.workReach);
     if (phase === 'play') {
-      if (manned && (pressed.has('Space') || wantsDodge)) {
-        // Out with a leap or a roll, backwards unless told otherwise
-        const yaw = manned.yaw;
-        leave();
-        hero.yaw = yaw + Math.PI;
-        if (pressed.has('Space')) hero.launch(HERO.jump * 0.85, -Math.sin(yaw) * 9, -Math.cos(yaw) * 9);
-        pressed.delete('Space');
-      } else if (pressed.has('KeyE')) {
-        if (manned) leave();
-        else if (reachable && reachable.hp > 0) {
-          manned = reachable;
-          manned.yaw = view.yaw;
-          manned.pitch = 0;
-          hero.leap = 1;
-          hero.dodge = hero.swing = 0;
-          weapons.board(manned);
-        }
-      }
-      // Wind it up, or mend it
-      if (!manned && near && held.has('KeyR') && (near.hp < WEAPONS[near.kind].hp * 0.67 || near.crank < 28)) {
-        if (work === 0) audio.play('creak', near.x, near.z, 0.7, 1.2);
-        work += dt;
-        hero.seat = { x: hero.pos.x, z: hero.pos.z, yaw: Math.atan2(near.x - hero.pos.x, near.z - hero.pos.z), work: true };
-        if (work > CRANK_TIME) {
-          work = 0;
-          audio.play('latch', near.x, near.z, 1, 1.1);
-          if (near.hp < WEAPONS[near.kind].hp * 0.67) weapons.repair(near);
-          else weapons.crankUp(near);
-        }
-      } else {
-        work = 0;
-        if (!manned) hero.seat = null;
-      }
-    }
-    if (manned) {
-      const w: Weapon = manned;
-      weapons.control(w, dt, turn * (w.kind === 'gatling' ? 0.8 : 0.7), tilt * 0.8, mouse.down && phase === 'play');
-      hero.seat = { x: w.x - Math.sin(w.yaw) * w.model.seat, z: w.z - Math.cos(w.yaw) * w.model.seat, yaw: w.yaw, work: false };
-    } else {
-      view.yaw += turn;
-      view.pitch = clamp(view.pitch + tilt, -0.75, 0.42);
-    }
-    // Sword or bow
-    if (phase === 'play' && !manned && !hero.seat) {
-      const wants = pressed.has('Digit1') ? false : pressed.has('Digit2') ? true : pressed.has('KeyQ') || Math.abs(mouse.wheel) > 60 ? !hero.hasBow : hero.hasBow;
-      if (wants !== hero.hasBow) {
-        hero.hasBow = wants;
-        bow.cancel();
-        audio.play('latch', hero.pos.x, hero.pos.z, 0.35, 1.6);
-      }
-    }
-    if (Math.abs(mouse.wheel) > 60) mouse.wheel = 0;
-    sightLine.copy(view.look).sub(view.pos).normalize();
-    isOnFoe = bow.target(view.pos, sightLine, view.pos.distanceTo(hero.pos), aim);
-    if (hero.hasBow && phase === 'play' && !manned && !hero.seat && hero.dodge <= 0) {
-      if (bow.pull(dt, mouse.down || mouse.clicked)) bow.shoot(point.copy(bow.group.position), aim);
-    } else if (bow.isDrawing) bow.cancel();
-    hero.update(dt, {
-      aim,
-      x: (held.has('KeyD') || held.has('ArrowRight') ? 1 : 0) - (held.has('KeyA') || held.has('ArrowLeft') ? 1 : 0),
-      z: (held.has('KeyW') || held.has('ArrowUp') ? 1 : 0) - (held.has('KeyS') || held.has('ArrowDown') ? 1 : 0),
-      dodge: wantsDodge,
-      jump: pressed.has('Space'),
-      hold: held.has('Space'),
-      swing: mouse.clicked || (mouse.down && hero.swing <= 0),
-    }, view.yaw);
-    heroPrey.x = hero.pos.x;
-    heroPrey.y = hero.pos.y;
-    heroPrey.isPerched = hero.perched > 0;
-    heroPrey.z = hero.pos.z;
-
-    if (phase === 'play') {
+      steer();
+      if (seat === null) pan(real);
+      const before = Math.floor((clock / NIGHT.seconds) * 6);
+      clock += dt;
+      score.seconds[seat === null ? 0 : seat + 1] += real;
+      if (Math.floor((clock / NIGHT.seconds) * 6) > before) audio.bell(1);
+      rise(dt);
       storm -= dt;
       if (storm < 0) {
         storm = rand(22, 48);
         night.lightning();
         audio.thunder();
       }
-      if (hero.dead) {
-        phase = 'dead';
-        endTimer = 2.6;
-        leave();
-        slow = 1.2;
-      } else if (journey.isDone) {
+      if (candles <= 0) {
+        candles = 0;
+        phase = 'lost';
+        endTimer = 2.5;
+        goUp();
+      } else if (clock >= NIGHT.seconds) {
         phase = 'won';
-        endTimer = 3;
-        leave();
+        endTimer = 4;
+        goUp();
+        audio.bell(3);
       }
-    }
-    if (phase === 'dead' || phase === 'won') {
+    } else {
       const before = endTimer;
       endTimer -= real;
-      if (before > 0 && endTimer <= 0) {
-        if (phase === 'dead') {
-          bolts.clear();
-          journey.restart();
-          Object.assign(view, { yaw: hero.yaw, pitch: -0.05 });
-          phase = 'play';
-          say('Lyktan höll dig kvar. Försök igen', 4);
-        } else showEnd('DU NÅDDE KYRKAN', result());
-      }
+      // The sun takes those who are left, a few at a time
+      if (phase === 'won') for (const s of horde.list) if (Math.random() < dt * 2.2) horde.kill(s, rand(-1, 1), 3, rand(-1, 1), 2);
+      if (before > 0 && endTimer <= 0) showEnd(phase === 'won' ? 'GRYNING' : 'MÖRKRET VANN', result(), 'Spela igen');
     }
-    journey.update(dt, phase === 'play');
-    eyes.update(dt, hero.pos);
-    horde.update(dt, hero.pos, preyOf);
+    if (seat !== null) {
+      const w = posts[seat].weapon;
+      const k = w ? (w.kind === 'gatling' ? 0.0018 : 0.0016) : 0.0021 * (camera.fov / 60);
+      const isReady = fly < 0.2;
+      if (w) weapons.control(w, dt, -mouse.x * k, -mouse.y * k, (mouse.down || mouse.clicked) && isReady);
+      else sniper.control(dt, -mouse.x * k, -mouse.y * k, mouse.clicked && isReady, held.has('ShiftLeft') || held.has('ShiftRight'));
+    }
+    horde.update(dt, audio.ear, orderOf);
     weapons.update(dt);
+    sniper.update(dt);
     bolts.update(dt);
-    bow.update(dt);
-    navTimer -= dt;
-    if (navTimer <= 0) {
-      navTimer = 0.25;
-      nav.search(hero.pos.x, hero.pos.z);
-    }
   };
-  let navTimer = 0;
 
   // ------------------------------------------------------------ Camera
-  let zoom = 0;
+  const view = { fov: 50, pos: new THREE.Vector3(-14, 9, 48), look: new THREE.Vector3(0, 0, -6) };
   const goal = new THREE.Vector3();
   const look = new THREE.Vector3();
+  const middle = new THREE.Vector3();
   const moveCamera = (dt: number, t: number) => {
-    let fov = 62;
-    let stiff = 18;
+    let fov = 50;
+    let stiff = 6;
+    let haze = 0.0052;
+    const w = seat === null ? null : posts[seat].weapon;
+    fly = Math.max(0, fly - dt);
     if (phase === 'menu') {
-      const a = Math.sin(t * 0.07) * 1.6;
-      goal.set(START.x - 2 + a, heightAt(START.x, START.z) + 2.6, START.z + 6);
-      look.set(CHURCH.x - 9, 14, CHURCH.z);
+      goal.set(-13 + Math.sin(t * 0.09) * 5, 7.5, 44);
+      look.set(4, 5, -30);
       stiff = 2;
-    } else if (manned) {
-      const w: Weapon = manned;
+      haze = 0.012;
+    } else if (seat === null) {
+      fov = 45;
+      // Flatter the closer one is
+      const steep = lerp(0.62, 0.98, smoothstep(34, 110, above.far));
+      look.set(above.x, 0, above.z);
+      goal.set(above.x, Math.sin(steep) * above.far, above.z + Math.cos(steep) * above.far);
+      haze = 0.55 / (above.far + 40);
+      stiff = 9;
+    } else if (!w) {
+      goal.copy(sniper.eye);
+      sniper.look(look).multiplyScalar(60).add(goal);
+      fov = mouse.right ? SNIPER.wide : SNIPER.fov;
+      stiff = 60;
+      haze = 0.0075;
+    } else {
       const s = Math.sin(w.yaw);
       const c = Math.cos(w.yaw);
       if (w.kind === 'gatling') {
@@ -343,100 +518,110 @@ async function main() {
         stiff = 26;
       } else {
         const far = w.range / 60;
-        goal.set(w.x - s * (7.4 + far * 1.8) - c * 0.6, w.y + 4.3 + far * 2.6, w.z - c * (7.4 + far * 1.8) + s * 0.6);
+        goal.set(w.x - s * (7.4 + far * 1.8) - c * 0.6, w.y + 4.8 + Math.min(far, 1.1) * 4.5, w.z - c * (7.4 + far * 1.8) + s * 0.6);
         look.set(w.x + s * w.range * 0.72, lerp(w.y, heightAt(w.x + s * w.range, w.z + c * w.range), 0.7) + 1.4, w.z + c * w.range * 0.72);
-        fov = 60 - w.charge * 7 - (w.cooldown > 0 ? 3 : 0);
+        fov = 58 - (w.cooldown > 0 ? 3 : 0);
         stiff = 14;
       }
-    } else {
-      const s = Math.sin(view.yaw);
-      const c = Math.cos(view.yaw);
-      const cp = Math.cos(view.pitch);
-      zoom += ((bow.isDrawing ? 1 : 0) - zoom) * damp(9, dt);
-      const back = 6.7 - zoom * 2.1;
-      goal.set(hero.pos.x - s * cp * back - c * (0.85 + zoom * 0.4), hero.pos.y + 2.35 - Math.sin(view.pitch) * back, hero.pos.z - c * cp * back + s * (0.85 + zoom * 0.4));
-      look.set(goal.x + s * cp * 20, goal.y + Math.sin(view.pitch) * 20, goal.z + c * cp * 20);
-      fov = 62 - zoom * 9 + (hero.dodge > 0 ? 6 : 0) + clamp(Math.hypot(hero.vel.x, hero.vel.z) - 6, 0, 3);
-      if (phase === 'won') {
-        goal.y += 2;
-        stiff = 2;
-      }
+      haze = w.kind === 'howitzer' ? 0.0068 : 0.0085;
     }
     goal.y = Math.max(goal.y, heightAt(goal.x, goal.z) + 0.6);
-    const k = damp(stiff, dt);
-    view.pos.lerp(goal, k);
-    view.look.lerp(look, damp(stiff * 1.4, dt));
-    view.fov += (fov - view.fov) * damp(9, dt);
+    if (fly > 0) stiff = Math.min(stiff, 11);
+    view.pos.lerp(goal, damp(stiff, dt));
+    view.look.lerp(look, damp(stiff * 1.3, dt));
+    view.fov += (fov - view.fov) * damp(fly > 0 ? 7 : 12, dt);
+    night.density.value += (haze - night.density.value) * damp(5, dt);
     camera.position.copy(view.pos);
     camera.lookAt(view.look);
-    camera.rotateX(fx.shake.y);
-    camera.rotateY(fx.shake.x);
-    camera.rotateZ(fx.shake.roll);
+    const felt = seat === null ? 0.25 : w ? 1 : 0.3;
+    camera.rotateX(fx.shake.y * felt);
+    camera.rotateY(fx.shake.x * felt);
+    camera.rotateZ(fx.shake.roll * felt);
     if (Math.abs(camera.fov - view.fov) > 0.01) {
       camera.fov = view.fov;
       camera.updateProjectionMatrix();
     }
     camera.updateMatrixWorld(true);
     sight.eye.value.copy(camera.position);
-    if (manned) sight.target.value.set(manned.x, manned.y + 1.8, manned.z);
-    else sight.target.value.set(hero.pos.x, hero.pos.y + (phase === 'menu' ? -99 : 1.4), hero.pos.z);
+    if (w) sight.target.value.set(w.x, w.y + 1.8, w.z);
+    else sight.target.value.copy(camera.position).y -= 99;
   };
 
   // ------------------------------------------------------------ What is written on the screen
-  const hud = { top: $('#clock'), clock: $('#clock b'), bar: $('#clock span'), count: $('#clock small'), life: $('#life span'), weapon: $('#weapon'), hint: $('#hint'), cross: $('#cross'), hand: $('#hand'), combo: $('#combo'), fps: $('#fps') };
-  const signs = weapons.list.map(() => {
-    const el = document.createElement('div');
-    el.className = 'sign';
-    $('#hud').append(el);
-    return el;
-  });
-  const point = new THREE.Vector3();
-  /** Shows the way to the weapons: how far it is, and which ones are broken or shooting by themselves. */
-  const drawSigns = () =>
-    weapons.list.forEach((w, i) => {
-      const el = signs[i];
-      const d = Math.hypot(w.x - hero.pos.x, w.z - hero.pos.z);
-      point.set(w.x, w.y + 3.9, w.z).project(camera);
-      el.hidden = phase !== 'play' || manned !== null || d < 5 || d > 32 || point.z > 1 || Math.abs(point.x) > 1.05;
-      if (el.hidden) return;
-      el.style.transform = `translate(${((point.x + 1) / 2) * innerWidth}px, ${Math.max(90, ((1 - point.y) / 2) * innerHeight)}px) translate(-50%, -100%)`;
-      el.dataset.state = w.hp <= 0 ? 'broken' : w.crank > 0 ? 'auto' : 'ready';
-      el.innerHTML = `<b>${WEAPONS[w.kind].name}</b> ${Math.round(d)} m${w.hp <= 0 ? ' · trasig' : ''}`;
+  const hud = { clock: $('#clock b'), bar: $('#clock span'), candles: $('#candles'), hint: $('#hint'), cross: $('#cross'), scope: $('#scope'), combo: $('#combo'), fps: $('#fps'), heat: $('#heat') };
+  const cards = posts.map((p, i) => {
+    const card = document.createElement('button');
+    card.className = 'card';
+    card.innerHTML = `<kbd>${i + 1}</kbd><b>${p.name}</b><small></small><i><span></span></i>`;
+    card.addEventListener('click', () => {
+      card.blur();
+      take(i);
     });
+    $('#posts').append(card);
+    const sign = document.createElement('div');
+    sign.className = 'sign';
+    $('#hud').append(sign);
+    return { card, sign, state: card.querySelector('small')!, bar: card.querySelector('span')! };
+  });
+  const map = createMap($<HTMLCanvasElement>('#map'), posts);
+  const point = new THREE.Vector3();
+  const places = posts.map(() => ({ x: 0, y: 0 }));
+  /** The post under the pointer, or -1. */
+  const under = () => {
+    let best = -1;
+    let near = 75;
+    places.forEach((p, i) => {
+      const d = Math.hypot(p.x - mouse.px, p.y + 14 - mouse.py);
+      if (d < near) (near = d), (best = i);
+    });
+    return best;
+  };
   let hintText = '';
+  let candleText = '';
   const drawHud = (real: number) => {
-    hud.top.hidden = false;
-    hud.clock.textContent = `◆ ${journey.points}`;
-    hud.bar.style.width = `${((journey.points % STRONGER.every) / STRONGER.every) * 100}%`;
-    const lacks = STRONGER.every - (journey.points % STRONGER.every);
-    hud.count.textContent = journey.total - journey.points < lacks ? '' : `${lacks} till så blir du starkare`;
-    hud.life.style.width = `${(hero.hp / hero.maxHp) * 100}%`;
+    hud.clock.textContent = time();
+    hud.bar.style.width = `${Math.min(1, clock / NIGHT.seconds) * 100}%`;
+    const lights = `<b>${'▮'.repeat(candles)}</b><s>${'▮'.repeat(NIGHT.candles - candles)}</s>`;
+    if (lights !== candleText) hud.candles.innerHTML = candleText = lights;
     messageTimer -= real;
-    drawSigns();
-    const near = manned ?? weapons.nearest(hero.pos.x, hero.pos.y, hero.pos.z, HERO.leapReach);
-    hud.weapon.hidden = !near;
-    if (near) {
-      const def = WEAPONS[near.kind];
-      $('#weapon b').textContent = def.name + (near.crank > 0 ? ` · går själv ${Math.ceil(near.crank)} s` : '');
-      $('#weapon .hp span').style.width = `${(near.hp / def.hp) * 100}%`;
-      $('#weapon em').textContent = near.kind === 'gatling' ? String(Math.floor(near.ammo)) : '●'.repeat(near.ammo) + '○'.repeat(def.ammo - near.ammo);
-      $('#weapon .heat').hidden = near.kind !== 'gatling';
-      $('#weapon .heat span').style.width = `${near.heat * 100}%`;
-    }
-    let text = messageTimer > 0 ? message : phase === 'play' ? journey.goal : '';
-    if (phase === 'play' && near) {
-      const def = WEAPONS[near.kind];
-      if (manned) text = near.jammed ? 'Överhettad!' : near.hp < def.hp * 0.25 ? 'Vapnet håller på att gå sönder! <kbd>E</kbd> Ur' : near.ammo < 1 ? 'Slut på skott. Spring till nästa! <kbd>E</kbd>' : near.kind !== 'gatling' && messageTimer <= 0 && horde.stats.killed < 40 ? 'Håll in musknappen och släpp' : text;
-      else if (Math.hypot(near.x - hero.pos.x, near.z - hero.pos.z) > HERO.workReach) text = near.hp > 0 ? '<kbd>E</kbd> Hoppa in' : text;
-      else if (near.hp <= 0) text = `<kbd>R</kbd> Håll in för att laga ${def.name.toLowerCase()}n`;
-      else text = `<kbd>E</kbd> Hoppa in   <kbd>R</kbd> ${near.hp < def.hp * 0.67 ? 'Laga' : 'Veva igång'}`;
+    posts.forEach((p, i) => {
+      point.set(p.x, p.y, p.z).project(camera);
+      places[i].x = ((point.x + 1) / 2) * innerWidth;
+      places[i].y = ((1 - point.y) / 2) * innerHeight;
+    });
+    const hot = phase === 'play' && seat === null ? under() : -1;
+    canvas.style.cursor = hot >= 0 ? 'pointer' : 'default';
+    posts.forEach((p, i) => {
+      const { card, sign, state, bar } = cards[i];
+      const w = p.weapon;
+      const isBroken = !!w && w.hp <= 0;
+      const kind = isBroken ? 'broken' : w?.siege ? 'siege' : seat === i ? 'mine' : 'alone';
+      card.dataset.state = kind;
+      state.textContent = isBroken ? (w!.siege ? 'Trasig, omringad' : `Hel om ${Math.ceil(w!.mending)} s`) : w?.siege ? 'Anfalls!' : seat === i ? 'Du styr' : 'Skjuter själv';
+      bar.style.width = `${w ? (w.hp / WEAPONS[w.kind].hp) * 100 : 100}%`;
+      sign.hidden = seat !== null || phase !== 'play';
+      sign.style.transform = `translate(${places[i].x}px, ${places[i].y}px) translate(-50%, -100%)`;
+      sign.dataset.state = kind;
+      sign.dataset.hot = String(hot === i);
+      const text = `<kbd>${i + 1}</kbd> ${p.name}`;
+      if (sign.innerHTML !== text) sign.innerHTML = text;
+    });
+    map.draw(horde.list, seat, open);
+    const w = seat === null ? null : posts[seat].weapon;
+    let text = messageTimer > 0 ? message : '';
+    if (!text && phase === 'play') {
+      if (seat === null) text = clock < 30 ? 'Klicka på ett vapen för att ta över. Dra eller <kbd>W A S D</kbd> flyttar bilden, mushjulet zoomar' : '';
+      else if (w?.jammed) text = 'Överhettad!';
+      else if (score.seconds[seat + 1] < 9) text = `${!w ? 'Klicka för att skjuta. <kbd>Skift</kbd> håll andan, högerknapp ser bredare' : w.kind === 'gatling' ? 'Håll in musknappen. Släpp innan den blir för varm' : w.kind === 'howitzer' ? 'Musen upp och ner styr längden. Den når långt, men inte nära' : 'Musen upp och ner styr längden. Klicka för att skjuta'}   <kbd>Mellanslag</kbd> upp`;
     }
     if (text !== hintText) hud.hint.innerHTML = hintText = text;
-    const usesBow = !manned && hero.hasBow && phase === 'play';
-    hud.cross.hidden = !(manned?.kind === 'gatling' || usesBow);
-    hud.cross.dataset.state = usesBow ? (isOnFoe ? 'foe' : 'bow') : '';
-    hud.cross.style.setProperty('--pull', String(usesBow ? bow.draw : 1));
-    hud.hand.innerHTML = hero.hasBow ? `<b>Båge</b> ${'➶'.repeat(bow.arrows)}<s>${'➶'.repeat(bow.max - bow.arrows)}</s><kbd>Q</kbd> svärd` : '<b>Svärd</b><kbd>Q</kbd> båge';
+    const isScoped = seat !== null && !w && fly <= 0.1;
+    hud.scope.hidden = !isScoped || mouse.right;
+    hud.scope.dataset.ready = String(sniper.wait <= 0);
+    hud.scope.style.setProperty('--breath', String(sniper.breath));
+    hud.cross.hidden = !(w?.kind === 'gatling' || (isScoped && mouse.right));
+    hud.heat.hidden = w?.kind !== 'gatling';
+    if (w) hud.heat.querySelector('span')!.style.width = `${w.heat * 100}%`;
     comboTimer -= real;
     if (comboTimer <= 0) combo = 0;
     if (combo >= 4) hud.combo.textContent = `${combo} krossade!`;
@@ -446,6 +631,7 @@ async function main() {
 
   // ------------------------------------------------------------ Every frame
   let elapsed = 0;
+  let sunrise = 0;
   const step = (real: number) => {
     elapsed += real;
     let dt = paused ? 0 : Math.min(real, 0.05);
@@ -456,27 +642,31 @@ async function main() {
       slow -= real;
       dt *= 0.32;
     }
-    if (phase !== 'menu') {
-      if (!paused) stepPlay(dt, real);
-      drawHud(real);
-    } else {
-      hero.update(dt, { x: 0, z: 0, dodge: false, swing: false, jump: false, hold: false, aim }, view.yaw);
-      horde.update(dt, hero.pos, () => null);
+    if (phase === 'menu') {
       weapons.update(dt);
-    }
-    mouse.x = mouse.y = 0;
-    mouse.clicked = mouse.rolled = false;
-    pressed.clear();
+      sniper.update(dt);
+    } else if (!paused) stepPlay(dt, real);
     fx.update(dt);
     moveCamera(real, elapsed);
-    weapons.aim(phase === 'play' ? manned : null);
-    const dawn = 0;
-    night.hurt.value += ((phase === 'dead' ? 0.9 : phase === 'play' ? smoothstep(45, 0, hero.hp) * 0.75 + Math.max(0, 0.35 - hero.calm) * 0.9 : 0) - night.hurt.value) * damp(9, real);
-    night.update(dt, manned ? look.clone().lerp(hero.pos, 0.55) : hero.pos, dawn);
+    if (phase !== 'menu') drawHud(real);
+    mouse.x = mouse.y = 0;
+    mouse.clicked = false;
+    pressed.clear();
+    const w = seat === null ? null : posts[seat].weapon;
+    weapons.aim(phase === 'play' ? w : null);
+    snuffed = Math.max(0, snuffed - real * 0.8);
+    night.hurt.value += ((phase === 'lost' ? 0.9 : snuffed * 0.55) - night.hurt.value) * damp(9, real);
+    sunrise += ((phase === 'won' ? 1 : phase === 'play' ? smoothstep(0.93, 1, clock / NIGHT.seconds) * 0.35 : 0) - sunrise) * damp(1.2, real);
+    const isAbove = seat === null && phase !== 'menu';
+    if (isAbove) middle.set(above.x, 0, above.z);
+    else if (w) middle.copy(look).lerp(goal, 0.3);
+    else middle.copy(goal).lerp(look, 0.75);
+    // The closer, the finer the shadows
+    night.update(dt, middle, sunrise, isAbove ? (above.far > 80 ? 92 : 60) : w?.kind === 'howitzer' ? 66 : 48);
     horde.draw();
-    Object.assign(audio.ear, { x: hero.pos.x, z: hero.pos.z, yaw: manned?.yaw ?? view.yaw });
-    const awake = phase === 'play' ? horde.list.filter((s) => Math.hypot(s.x - hero.pos.x, s.z - hero.pos.z) < MUSIC.reach).length : 0;
-    audio.music.update(awake, paused, real);
+    if (seat === null) Object.assign(audio.ear, { x: above.x, z: above.z + 14, yaw: Math.PI });
+    else Object.assign(audio.ear, { x: posts[seat].x, z: posts[seat].z, yaw: w ? w.yaw : sniper.yaw });
+    audio.music.update(phase === 'play' ? horde.list.length : 0, paused, real);
   };
   const render = () => night.pipeline.render();
 
@@ -506,22 +696,22 @@ async function main() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       game: {
-        hero, horde, weapons, audio, bow, journey, eyes, bolts, createNav, night, fx, nav, scenery, view, camera, renderer, scene, held, pressed, mouse, pace, begin, step, render,
-        man: (i: number) => {
-          leave();
-          manned = weapons.list[i];
-          manned.manned = true;
-          hero.pos.set(manned.x, 0, manned.z);
-        },
-        leave,
+        horde, weapons, sniper, bolts, audio, night, fx, nav, scenery, view, above, camera, renderer, scene, held, pressed, mouse, pace, score, posts, begin, step, render, take, goUp, result,
         get phase() { return phase; },
-        loop: (on: boolean) => { last = performance.now(); return renderer.setAnimationLoop(on ? loop : null); },
+        get seat() { return seat; },
+        get clock() { return clock; },
+        get candles() { return candles; },
+        loop: (on: boolean) => {
+          isTesting = !on;
+          last = performance.now();
+          return renderer.setAnimationLoop(on ? loop : null);
+        },
       },
     });
   }
   await renderer.setAnimationLoop(loop);
   startButton.disabled = false;
-  startButton.textContent = 'Överlev natten';
+  startButton.textContent = 'Försvara kyrkan';
 }
 
 main().catch((error) => {

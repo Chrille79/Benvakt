@@ -1,106 +1,97 @@
 // Everything that decides how the game feels, in one place.
 
-export const HERO = {
-  hp: 100,
-  speed: 8,
-  accel: 14, // How fast it reaches full speed
-  turn: 16,
-  jump: 12.3, // Upwards, metres a second: about 2.5 m high
-  gravity: 30,
-  shortJump: 5, // What is left of it when the key is let go early
-  late: 0.11, // Seconds after the edge when a jump still counts
-  early: 0.13, // And before landing
-  perch: 2.5, // Higher than this above the ground, no sword reaches
-  dodgeSpeed: 17,
-  dodgeTime: 0.36,
-  dodgeCooldown: 0.75,
-  swingTime: 0.42,
-  swingHit: 0.13, // From the click to the hit
-  swingReach: 3.3,
-  swingArc: 1.25, // Radians to each side
-  swingDamage: 1, // Gets you out of trouble. The weapons are what wins the night
-  guard: 0.5, // Seconds without new damage after a hit
-  regenDelay: 5,
-  regen: 6,
-  crewRegen: 7, // At a weapon you catch your breath
-  leapReach: 7, // How far away one can jump into a weapon
-  workReach: 4.4,
+export type SkeletonKind = 'minion' | 'mage';
+export const SKELETONS: Record<SkeletonKind, { hp: number; speed: number; run: boolean; scale: number }> = {
+  minion: { hp: 2, speed: 2.7, run: false, scale: 1 },
+  mage: { hp: 4, speed: 3.4, run: false, scale: 1.12 },
 };
+export const HORDE = { max: 300, wade: 0.5 };
 
-/** Q changes between the sword and the bow. */
-export const BOW = {
-  arrows: 12,
-  every: 2.4, // Seconds until there is one more
-  time: 0.6, // To pull it all the way
-  after: 0.32, // The arms stay up this long
-  wait: 0.25, // Until the next arrow is on the string
-  damage: 3,
-  quick: 1, // When it isn't pulled all the way
-  speed: 48,
-  gravity: 7,
-  pace: 0.5, // How fast one walks while pulling
-};
+/** Six minutes from midnight to six. */
+export const NIGHT = { seconds: 360, candles: 20 };
+/** A gate lights up so many seconds before somebody comes out of it. */
+export const WARNING = 9;
+/**
+ * When they rise, in seconds, on which road (0 is the left one, 1 the middle and 2 the right), and how many. One road opens at a time,
+ * and at the end all three are open.
+ */
+export const GROUPS: { at: number; road: number; count: number; mages: number; say?: string }[] = [
+  { at: 4, road: 1, count: 20, mages: 0, say: 'Mittengrinden öppnas. Släpp inte in dem i kyrkan!' },
+  { at: 22, road: 1, count: 26, mages: 0 },
+  { at: 40, road: 1, count: 32, mages: 1 },
+  { at: 62, road: 0, count: 26, mages: 0, say: 'Vänstra grinden öppnas. De går mot vadet' },
+  { at: 78, road: 0, count: 32, mages: 2 },
+  { at: 92, road: 1, count: 34, mages: 0 },
+  { at: 108, road: 0, count: 34, mages: 0 },
+  // A breath
+  { at: 134, road: 2, count: 26, mages: 0, say: 'Högra grinden öppnas. Spången är dåligt bevakad!' },
+  { at: 148, road: 2, count: 32, mages: 2 },
+  { at: 162, road: 1, count: 46, mages: 1 },
+  { at: 178, road: 2, count: 40, mages: 0 },
+  { at: 192, road: 0, count: 44, mages: 3 },
+  // A breath
+  { at: 222, road: 1, count: 50, mages: 3, say: 'Två grindar på en gång!' },
+  { at: 226, road: 2, count: 36, mages: 0 },
+  { at: 244, road: 0, count: 46, mages: 2 },
+  { at: 248, road: 2, count: 38, mages: 2 },
+  { at: 268, road: 1, count: 54, mages: 3, say: 'Alla grindar står öppna. Håll ut till gryningen!' },
+  { at: 272, road: 0, count: 46, mages: 0 },
+  { at: 276, road: 2, count: 42, mages: 2 },
+  { at: 296, road: 1, count: 60, mages: 0 },
+  { at: 300, road: 0, count: 48, mages: 3 },
+  { at: 304, road: 2, count: 44, mages: 0 },
+];
 
-export type SkeletonKind = 'minion' | 'rogue' | 'warrior' | 'mage';
-export const SKELETONS: Record<SkeletonKind, { hp: number; speed: number; run: boolean; damage: number; scale: number }> = {
-  minion: { hp: 2, speed: 2.6, run: false, damage: 7, scale: 1 },
-  rogue: { hp: 2, speed: 6.4, run: true, damage: 6, scale: 0.95 },
-  warrior: { hp: 5, speed: 2.9, run: false, damage: 14, scale: 1.18 },
-  mage: { hp: 3, speed: 3.2, run: false, damage: 10, scale: 1.05 },
-};
+/**
+ * Some of them leave the road to hack a weapon to pieces: the ones with red eyes. A whole group goes for the same one.
+ * `share` is how many of a group, `rest` the seconds between two blows and `damage` what each takes.
+ * They stand more than the others and walk faster: `speed` times as fast.
+ */
+export const RAID = { share: 0.4, from: 20, near: 34, rest: 0.7, damage: 5, hp: 5, speed: 1.3 };
 
-export const HORDE = {
-  max: 260,
-};
-/** Those who sleep around the crystals, and wake when somebody comes for them. */
-export const DENS = {
-  apart: 11.5, // Metres along the trail between two crystals
-  first: 2, // How many at the first one
-  more: 6, // And so many more at the last
-  leash: 40, // Further away than this they give up
-  // One big crystal by every weapon
-  big: [
-    { say: 'Gravarna öppnar sig. Ta katapulten!', count: 28, warriors: 2, mages: 0, at: [-55, -9] as [number, number] },
-    { say: 'Kryptan vaknar. Haubitsen står laddad!', count: 32, warriors: 5, mages: 1, at: [1, -59.5] as [number, number] },
-    { say: 'Hela byn är full av dem. Till kulsprutan!', count: 42, warriors: 6, mages: 2, at: [52, -14] as [number, number] },
-    { say: 'De kommer ur fältet. Ta katapulten!', count: 36, warriors: 7, mages: 2, at: [26, 45] as [number, number] },
-  ],
-};
-/** What the crystals give, in turn. */
-export const STRONGER = { every: 5, gifts: ['arrows', 'life', 'sword'] as const, arrows: 4, life: 20, sword: 0.5 };
-/** From here a mage stops and throws at the hero. */
-export const CAST_FROM = 13;
-/** Mages throw these at whoever has climbed out of reach. */
-export const BOLT = { speed: 12, damage: 9, reach: 24, follow: 0.9, wait: 2.4, patience: 3 };
-/** Pushed over the edge of a cliff they break. */
+/** They stop here along the road, by the gate of the graveyard, and throw at the weapons. */
+export const MAGE = { stand: 25, aside: 9, rest: 4.2 };
+export const BOLT = { speed: 17, damage: 14 };
 export const FALL = { height: 2.4, damage: 4 };
 
 export type WeaponKind = 'catapult' | 'howitzer' | 'gatling';
-export const WEAPONS: Record<
-  WeaponKind,
-  { name: string; hp: number; ammo: number; ammoEvery: number; reload: number; autoReload: number; minRange: number; maxRange: number; blast: number; damage: number }
-> = {
-  catapult: { name: 'Katapult', hp: 260, ammo: 12, ammoEvery: 5, reload: 0.95, autoReload: 4.4, minRange: 6, maxRange: 46, blast: 5.8, damage: 6 },
-  howitzer: { name: 'Haubits', hp: 300, ammo: 10, ammoEvery: 7, reload: 1.6, autoReload: 6.5, minRange: 9, maxRange: 85, blast: 8.5, damage: 14 },
-  gatling: { name: 'Kulspruta', hp: 240, ammo: 320, ammoEvery: 0.12, reload: 0.062, autoReload: 0.16, minRange: 0, maxRange: 46, blast: 0, damage: 1 },
+export const WEAPONS: Record<WeaponKind, { hp: number; reload: number; minRange: number; maxRange: number; blast: number; damage: number }> = {
+  catapult: { hp: 200, reload: 1.4, minRange: 9, maxRange: 54, blast: 5.8, damage: 6 },
+  // Reaches every crossing, but not the gates close to it
+  howitzer: { hp: 260, reload: 5, minRange: 46, maxRange: 102, blast: 7.5, damage: 14 },
+  gatling: { hp: 170, reload: 0.062, minRange: 0, maxRange: 36, blast: 0, damage: 1 },
+};
+/** When nobody stands at them they shoot by themselves: slowly, and not so well. */
+export const ALONE = {
+  reload: { catapult: 10, howitzer: 13, gatling: 0.5 } as Record<WeaponKind, number>,
+  miss: 4.5, // Metres that a stone may land wrong
+  spread: 0.06, // Radians for the machine gun
+  think: 1.1, // Seconds between two looks for something to shoot at
 };
 /** What a weapon gains from somebody standing at it. */
-export const CREW = {
-  blast: 1.3,
-  damage: 2,
-  guard: 0.4, // Seconds between the blows that a weapon takes
-  slam: { radius: 8, power: 17, wait: 7 }, // The shock wave when somebody jumps in
-  shove: { catapult: 6.5, howitzer: 7.5 }, // Every shot throws back those who stand closest
+export const CREW = { blast: 1.3, damage: 2 };
+/** A broken weapon is whole again after so many seconds, but not while any of them stand around it. */
+export const MEND = 18;
+
+export const SNIPER = {
+  name: 'Krypskytten',
+  reload: 2,
+  damage: 10,
+  through: 2, // So many in a row fall to one bolt
+  reach: 125,
+  width: 0.5, // Metres beside somebody that still hit
+  fov: 17,
+  wide: 44, // Beside the scope, with the right button
+  sway: 0.0075,
+  breath: 3, // Seconds one can hold it
+  alone: { reload: 4, hits: 0.65, reach: 62 },
 };
-export const CRANK_SECONDS = 32; // How long a weapon goes on by itself
-export const CRANK_TIME = 0.9; // How long it takes to wind it up, or to repair a third
 export const GRAVITY = 22;
 export const MUSIC = {
   volume: 0.5,
   paused: 0.35,
-  reach: 30, // The dead who are awake this near are heard in the music
-  many: 12, // So many make it a battle
-  few: 5, // And with fewer than this it no longer is
+  many: 45, // So many make it a battle
+  few: 22, // And with fewer than this it no longer is
   linger: 4, // Seconds without anybody before it is calm again
   wake: 0.5, // Seconds to fade
   grow: 1.2,

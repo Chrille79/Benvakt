@@ -12,7 +12,7 @@ export const loadGltf = (path: string) => {
 };
 
 /** Light from the moon that catches the edges. It keeps KayKit's plain surfaces from looking empty at night. */
-export const moonRim = (strength = 0.5): any => {
+export const moonRim = (strength = 0.32): any => {
   const edge = float(1).sub(dot(normalView, positionViewDirection).max(0)).pow(3);
   const facing = dot(normalWorld, vec3(MOON_DIR.x, MOON_DIR.y, MOON_DIR.z)).add(0.35).max(0);
   return vec3(0.42, 0.62, 1).mul(edge).mul(facing).mul(strength);
