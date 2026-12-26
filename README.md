@@ -6,8 +6,8 @@ De döda reser sig på kyrkogården och går mot kyrkan för att släcka ljusen.
 en spång. Haubitsen, katapulterna, kulsprutorna och krypskytten skjuter själva, men du gör det bättre. Skelett med
 röda ögon lämnar vägen och hackar sönder vapnen. Hoppa in där du behövs, och håll ut i sex minuter, från midnatt till sex.
 
-Grenen `forsvar` är ett test av en ny idé, i stil med Toy Soldiers: är det roligt att växla mellan platserna? Att
-bygga, beordra och uppgradera finns inte än. Varje ändring i grenen publiceras av sig själv.
+Det här är ett test av en ny idé, i stil med Toy Soldiers: är det roligt att växla mellan platserna? Att
+bygga, beordra och uppgradera finns inte än. Varje ändring på `main` publiceras av sig själv.
 
 ```
 npm install

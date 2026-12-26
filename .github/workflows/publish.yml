@@ -1,9 +1,9 @@
-# Builds the game and publishes it to GitHub Pages every time forsvar changes.
+# Builds the game and publishes it to GitHub Pages every time main changes.
 name: Publish
 
 on:
   push:
-    branches: [forsvar]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
