@@ -63,8 +63,10 @@ async function main() {
     score.best = Math.max(score.best, killed);
   };
   const weapons = await createWeapons(scene, nav, horde, fx, audio, night, scenery, audio.ear, {
-    onBlast(_x, _z, killed, size, isCrewed) {
+    onBlast(x, z, killed, size, isCrewed) {
       count(killed, isCrewed);
+      // The bang covers it at first, so the bones come right after
+      if (killed >= 4) audio.play('crash', x, z, Math.min(1.6, 0.7 + killed * 0.06), 0.95, 0.1, 0.12);
       if (!isCrewed || size < 2) return;
       if (killed >= 3) freeze = Math.max(freeze, 0.05);
       if (killed >= 9) slow = 0.45;
@@ -135,6 +137,8 @@ async function main() {
     wealth += worth;
     score.souls += worth;
     wealthBeat = 1;
+    // Many can come at once, and then one is enough
+    audio.play('soul', undefined, undefined, worth > 1 ? 0.34 : 0.22, 1, 0.25);
   });
   horde.onKill.push((s) => {
     if (phase === 'play') souls.rise(s.x, s.y, s.z, s.kind === 'mage' ? SOULS.mage : s.raid >= 0 ? SOULS.raider : SOULS.minion);
@@ -392,6 +396,7 @@ async function main() {
     wealth = START.souls;
     Object.assign(above, FROM);
     alarms.fill(-99);
+    open.fill(false);
     horde.clear();
     weapons.reset();
     sniper.reset();
@@ -562,7 +567,10 @@ async function main() {
     // The gates light up before somebody comes
     ROADS.forEach((_, i) => {
       const comes = GROUPS.some((g) => g.road === i && g.at - clock < WARNING && clock - g.at < 14);
-      if (comes && !open[i]) audio.play('creak', ROADS[i].line[1][0], -66, 3, 0.6);
+      if (comes && !open[i]) {
+        audio.play('creak', ROADS[i].line[1][0], -66, 3, 0.6);
+        audio.play('moan', ROADS[i].line[1][0], -66, 4, 0.75, 0, 1.2);
+      }
       open[i] = comes;
       for (const l of scenery.gates[i]) l.power += ((comes ? 2.6 : 0.15) - l.power) * damp(3, dt);
     });
@@ -591,7 +599,7 @@ async function main() {
       const before = Math.floor((clock / NIGHT.seconds) * 6);
       clock += dt;
       score.seconds[seat === null ? 0 : seat + 1] += real;
-      if (Math.floor((clock / NIGHT.seconds) * 6) > before) audio.bell(1);
+      if (clock < NIGHT.seconds && Math.floor((clock / NIGHT.seconds) * 6) > before) audio.bell(1);
       rise(dt);
       storm -= dt;
       if (storm < 0) {
@@ -881,6 +889,7 @@ async function main() {
     });
   }
   await renderer.setAnimationLoop(loop);
+  await Promise.race([audio.ready, new Promise((done) => setTimeout(done, 6000))]);
   startButton.disabled = false;
   startButton.textContent = 'Försvara kyrkan';
 }

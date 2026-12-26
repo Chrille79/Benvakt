@@ -236,13 +236,14 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
   const onKill: ((s: Skeleton) => void)[] = [];
   const onCast: ((s: Skeleton) => void)[] = [];
   let rattle = 0;
+  let moan = 3;
 
   const kill = (s: Skeleton, vx: number, vy: number, vz: number, wild: number) => {
     if (s.dead) return;
     s.dead = true;
     stats.killed++;
     fx.scatterBones(s.x, s.y, s.z, vx, vy, vz, wild, s.scale);
-    audio.play('crack', s.x, s.z, 0.5, 1.25);
+    audio.play('smash', s.x, s.z, 0.6, 1);
     onKill.forEach((f) => f(s));
   };
 
@@ -398,6 +399,14 @@ export async function createHorde(scene: THREE.Scene, nav: Nav, fx: Fx, audio: A
           s.fall = 0;
         }
         s.gait += Math.hypot(s.vx, s.vz) * dt;
+      }
+      // Somebody close by complains, more often the more they are. The big ones are deeper
+      moan -= dt;
+      if (nearest && moan <= 0) {
+        const close = list.filter((s) => s.state !== 'spawn' && Math.hypot(s.x - ear.x, s.z - ear.z) < nearestDist + 14);
+        const s = close[Math.floor(Math.random() * close.length)] ?? nearest;
+        moan = rand(2.4, 5.5) / (1 + Math.min(close.length, 40) / 40);
+        audio.play('moan', s.x, s.z, 0.75, s.kind === 'mage' ? 0.72 : s.raid >= 0 ? 0.9 : 1.15);
       }
       if (nearest && rattle <= 0) {
         rattle = rand(0.12, 0.7);

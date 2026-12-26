@@ -5,7 +5,10 @@ const FILES = [
   'impactBell_heavy_000', 'impactMetal_heavy_000', 'impactMetal_heavy_001', 'impactMetal_medium_000', 'impactPlank_medium_000', 'impactPlank_medium_001',
   'impactPlank_medium_002', 'impactPlank_medium_003', 'impactWood_light_000', 'impactWood_light_001', 'impactWood_light_002', 'impactWood_heavy_000',
   'impactWood_heavy_001', 'impactMining_000', 'impactMining_001', 'impactMining_002', 'impactPunch_heavy_000', 'impactPunch_heavy_001', 'creak1', 'creak2',
-  'metalLatch', 'metalClick', 'swing-1', 'swing-2', 'swing-3', 'swing-4', 'crossbow-1', 'crossbow-2', 'crossbowHit',
+  'metalLatch', 'metalClick', 'swing-1', 'swing-2', 'swing-3', 'swing-4', 'crossbow-1', 'crossbow-2', 'crossbowHit', 'soul', 'howitzer', 'bell',
+  'gun-1', 'gun-2', 'gun-3', 'gun-4', 'gunTail',
+  'bones-1', 'bones-2', 'bones-3', 'bones-4', 'bonesBig',
+  'moan-1', 'moan-2', 'moan-3', 'moan-4', 'moan-5', 'moan-6', 'moan-7',
 ] as const;
 type File = (typeof FILES)[number];
 const SOUNDS = {
@@ -20,6 +23,11 @@ const SOUNDS = {
   click: ['metalClick'],
   crossbow: ['crossbow-1', 'crossbow-2'],
   bolt: ['crossbowHit'],
+  soul: ['soul'],
+  gun: ['gun-1', 'gun-2', 'gun-3', 'gun-4'],
+  smash: ['bones-1', 'bones-2', 'bones-3', 'bones-4'],
+  crash: ['bonesBig'],
+  moan: ['moan-1', 'moan-2', 'moan-3', 'moan-4', 'moan-5', 'moan-6', 'moan-7'],
   swing: ['swing-1', 'swing-2', 'swing-3', 'swing-4'],
 } satisfies Record<string, File[]>;
 export type Sound = keyof typeof SOUNDS;
@@ -33,6 +41,17 @@ export function createAudio() {
   const ear = { x: 0, z: 0, yaw: 0 };
   const last = new Map<string, number>();
   const music = createMusic();
+
+  // Sound may not start before somebody clicks, but it can be loaded, so that the first bell is heard
+  const loader = new OfflineAudioContext(1, 1, 48000);
+  const ready = Promise.all(FILES.map(async (f) => {
+    try {
+      const data = await (await fetch(`assets/audio/${f}.ogg`)).arrayBuffer();
+      buffers.set(f, await loader.decodeAudioData(data));
+    } catch (e) {
+      console.warn(`No sound: ${f}`, e); // The game goes on without it
+    }
+  }));
 
   const start = async () => {
     if (ctx) return void ctx.resume();
@@ -68,10 +87,6 @@ export function createAudio() {
       src.start();
     }
     void music.start(ctx);
-    await Promise.all(FILES.map(async (f) => {
-      const data = await (await fetch(`assets/audio/${f}.ogg`)).arrayBuffer();
-      buffers.set(f, await ctx!.decodeAudioData(data));
-    }));
   };
 
   /** Where it goes: quieter and duller with distance, and to the side it comes from. */
@@ -87,8 +102,21 @@ export function createAudio() {
     return { node: gain, d };
   };
 
+  /** What one feels in the stomach more than one hears. */
+  const thump = (node: AudioNode, t: number, volume: number) => {
+    const sub = ctx!.createOscillator();
+    sub.frequency.setValueAtTime(120, t);
+    sub.frequency.exponentialRampToValueAtTime(28, t + 0.45);
+    const env = ctx!.createGain();
+    env.gain.setValueAtTime(volume, t);
+    env.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+    sub.connect(env).connect(node);
+    sub.start(t);
+    sub.stop(t + 0.75);
+  };
+
   return {
-    start, ear, music,
+    start, ready, ear, music,
     play(sound: Sound, x = ear.x, z = ear.z, volume = 0.5, rate = 1, gap = 0.035, delay = 0) {
       if (!ctx) return;
       if (ctx.currentTime - (last.get(sound) ?? -1) < gap) return;
@@ -100,6 +128,19 @@ export function createAudio() {
       src.playbackRate.value = rate * rand(0.88, 1.14);
       src.connect(place(x, z, volume, 14).node);
       src.start(ctx.currentTime + delay);
+    },
+    /** The howitzer when it fires. It is heard over the whole field. */
+    cannon(x: number, z: number) {
+      const buffer = buffers.get('howitzer');
+      if (!ctx || !buffer) return;
+      const { node, d } = place(x, z, 1, 40);
+      const t = ctx.currentTime + d / 340;
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.value = rand(0.92, 1.04);
+      src.connect(node);
+      src.start(t);
+      thump(node, t, 0.6);
     },
     boom(x: number, z: number, size: number) {
       if (!ctx) return;
@@ -119,31 +160,17 @@ export function createAudio() {
       src.connect(filter).connect(env).connect(node);
       src.start(t, rand(0, 1));
       src.stop(t + 2.8);
-      const sub = ctx.createOscillator();
-      sub.frequency.setValueAtTime(120, t);
-      sub.frequency.exponentialRampToValueAtTime(28, t + 0.45);
-      const thump = ctx.createGain();
-      thump.gain.setValueAtTime(1.1, t);
-      thump.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
-      sub.connect(thump).connect(node);
-      sub.start(t);
-      sub.stop(t + 0.75);
+      thump(node, t, 1.1);
     },
-    shot(x: number, z: number) {
-      if (!ctx) return;
-      const t = ctx.currentTime;
+    /** One shot from the machine gun, or with `isLast` the echo when it falls silent. */
+    shot(x: number, z: number, isLast = false) {
+      const buffer = buffers.get(isLast ? 'gunTail' : pick(SOUNDS.gun));
+      if (!ctx || !buffer) return;
       const src = ctx.createBufferSource();
-      src.buffer = noise;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(rand(3200, 4400), t);
-      filter.frequency.exponentialRampToValueAtTime(260, t + 0.09);
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0.6, t);
-      env.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
-      src.connect(filter).connect(env).connect(place(x, z, 0.55, 20).node);
-      src.start(t, rand(0, 2));
-      src.stop(t + 0.12);
+      src.buffer = buffer;
+      src.playbackRate.value = rand(0.95, 1.06);
+      src.connect(place(x, z, isLast ? 0.5 : 0.42, 20).node);
+      src.start();
     },
     zap(x: number, z: number) {
       if (!ctx) return;
@@ -179,21 +206,28 @@ export function createAudio() {
       });
     },
     /** The church bell, heard all over the map. */
+    /** The church bell. Slower than it was recorded, so that it is bigger, with a hum that stays. */
     bell(strokes = 1) {
-      if (!ctx) return;
+      const buffer = buffers.get('bell');
+      if (!ctx || !buffer) return;
       for (let i = 0; i < strokes; i++) {
         const t = ctx.currentTime + 0.05 + i * 1.7;
-        for (const [ratio, gain, length] of [[0.5, 0.3, 6], [1, 0.34, 5], [1.19, 0.2, 3.6], [1.56, 0.12, 2.6], [2, 0.16, 2.2], [2.74, 0.07, 1.3], [3.76, 0.04, 0.8]]) {
-          const osc = ctx.createOscillator();
-          osc.frequency.value = 164 * ratio;
-          const env = ctx.createGain();
-          env.gain.setValueAtTime(0, t);
-          env.gain.linearRampToValueAtTime(gain * 0.5, t + 0.008);
-          env.gain.exponentialRampToValueAtTime(0.0004, t + length);
-          osc.connect(env).connect(out);
-          osc.start(t);
-          osc.stop(t + length);
-        }
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.playbackRate.value = 0.85;
+        const level = ctx.createGain();
+        level.gain.value = 0.6;
+        src.connect(level).connect(out);
+        src.start(t);
+        const hum = ctx.createOscillator();
+        hum.frequency.value = 82;
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(0, t);
+        env.gain.linearRampToValueAtTime(0.12, t + 0.03);
+        env.gain.exponentialRampToValueAtTime(0.0004, t + 5);
+        hum.connect(env).connect(out);
+        hum.start(t);
+        hum.stop(t + 5);
       }
     },
     thunder() {

@@ -1,4 +1,22 @@
 swing-1..4: made for Crownfall by its own script.
-crossbow-1..2 and crossbowHit: cut from crossbow_dryshot.flac and crossbow_shot_and_hit.flac. Free to redistribute, according to the owner of this project. Origin not recorded.
+crossbow-1..2 and crossbowHit: "Crossbow sounds" by HolgiB, https://opengameart.org/content/crossbow-sounds
+  License: Creative Commons Attribution 3.0 (CC-BY 3.0), https://creativecommons.org/licenses/by/3.0/
+  Changes: cut into shot and hit, mixed to mono, faded, volume changed and saved as OGG.
+soul: "IceSpell03.wav" by alonsotm, https://freesound.org/people/alonsotm/sounds/396499/
+  License: Creative Commons Attribution 4.0 (CC-BY 4.0), https://creativecommons.org/licenses/by/4.0/
+  Changes: shortened, mixed to mono, faded, volume changed and saved as OGG.
+howitzer: "Explosion Outdoors (Medium)" by EvanBoyerman, https://freesound.org/people/EvanBoyerman/sounds/753843/
+  License: Creative Commons Attribution 4.0 (CC-BY 4.0), https://creativecommons.org/licenses/by/4.0/
+  Changes: shortened, mixed to mono, faded, volume changed and saved as OGG.
+bell: "BELL.wav" by kgeshev, https://freesound.org/people/kgeshev/sounds/378799/
+  License: Creative Commons Zero, CC0. Shortened, mixed to mono, faded and saved as OGG.
+bones-1..4 and bonesBig: "Bones Breaking" by FelixL-H, https://freesound.org/people/FelixL-H/sounds/762891/
+  License: Creative Commons Zero, CC0. Cut into pieces, mixed to mono, faded, evened out and saved as OGG.
+gun-1..4 and gunTail: "Heavy Machine Gun .50 Caliber" from freesound_community on Pixabay (sound 28243), https://pixabay.com
+  License: Pixabay Content License, https://pixabay.com/service/license-summary/ - it may not be passed on by itself, unchanged.
+  Changes: cut into single shots and an echo, mixed to mono, faded and made louder.
+moan-1..7: "Zombie Moans" from freesound_community on Pixabay (sound 29924), https://pixabay.com
+  License: Pixabay Content License, https://pixabay.com/service/license-summary/ - it may not be passed on by itself, unchanged.
+  Changes: cut into seven moans, mixed to mono, faded and evened out. The game also changes their pitch.
 All other sounds: Kenney (www.kenney.nl), Impact Sounds and RPG Audio. License: Creative Commons Zero, CC0
 http://creativecommons.org/publicdomain/zero/1.0/

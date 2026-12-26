@@ -50,6 +50,7 @@ export interface Weapon {
   recoilSpeed: number;
   hop: number;
   spin: number;
+  echo: number; // Seconds until the echo, after the last shot somebody fired
   arm: number;
   manned: boolean;
   target: Skeleton | null;
@@ -77,7 +78,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     list.push({
       kind: 'catapult', name: WEAPONS.catapult.the, built: false, level: 1, ways: [], spent: 0, big: spot.big, def: defOf('catapult', []), models, model: models.catapult,
       x: spot.x, z: spot.z, y: heightAt(spot.x, spot.z), yaw: spot.yaw, pitch: 0, range: 20, hp: 0, mending: 0, siege: 0,
-      cooldown: 0, heat: 0, jammed: false, recoil: 0, recoilSpeed: 0, hop: 0, spin: 0, arm: 0, manned: false, target: null, think: 0,
+      cooldown: 0, heat: 0, jammed: false, recoil: 0, recoilSpeed: 0, hop: 0, spin: 0, arm: 0, echo: 0, manned: false, target: null, think: 0,
       collider: nav.add(spot.x, spot.z, 1.35), hurtFlash: 0,
     });
     list[list.length - 1].collider.off = true;
@@ -193,7 +194,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
       night.pushFog(w.x, w.y, w.z, 7);
       w.recoilSpeed = 15;
       w.hop = 1;
-      audio.boom(w.x, w.z, 0.85);
+      audio.cannon(w.x, w.z);
       fx.rumble(w.manned ? 0.75 : 0.35, w.x, w.z, listener);
     } else {
       launch(w, range, yaw);
@@ -249,6 +250,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
     if (Math.random() < 0.25) fx.puff({ x: from.x, y: from.y, z: from.z, vy: 0.7, size: 0.3, grow: 1, life: 0.9, alpha: 0.18 });
     night.flash(from.x, from.y, from.z, 46, 0xffb050, 26);
     audio.shot(w.x, w.z);
+    if (w.manned) w.echo = w.cooldown + 0.05;
     w.recoilSpeed = 2.6;
     w.heat += 0.027 * w.def.pace; // A faster one gets no hotter
     if (w.heat >= 1) {
@@ -369,6 +371,7 @@ export async function createWeapons(scene: THREE.Scene, nav: Nav, horde: Horde, 
           w.hop = 1;
           audio.play('latch', w.x, w.z, 1, 1.2);
         }
+        if (w.echo > 0 && (w.echo -= dt) <= 0) audio.shot(w.x, w.z, true);
         w.heat = Math.max(0, w.heat - dt * (w.jammed ? 0.42 : 0.2));
         if (w.jammed) {
           if (Math.random() < dt * 14) fx.puff({ x: w.x + Math.sin(w.yaw), y: w.y + 1.6, z: w.z + Math.cos(w.yaw), vy: 1.6, size: 0.4, grow: 1.1, life: 1.2, alpha: 0.35 });
